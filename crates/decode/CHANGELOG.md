@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-12
+
 - Add `Decompressor::heap_size`.
 - One-shot decoding reads the prefix codes of each meta-block into the
   table buffers of the one before. A `Decompressor` keeps them across

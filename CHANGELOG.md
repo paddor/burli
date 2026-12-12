@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-12
+
 - Add `MAX_QUALITY`, the highest quality the encoder implements.
 - Add `StreamEncoder::reset`, which finishes the stream and starts the next
   one into a new writer with the same workspace and buffers.
