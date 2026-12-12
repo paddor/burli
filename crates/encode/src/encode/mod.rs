@@ -23,7 +23,7 @@ mod tokens;
 mod tune;
 mod two_pass;
 
-const MAX_LITERAL_ONLY_QUALITY: u8 = 5;
+const MAX_LITERAL_ONLY_QUALITY: u8 = crate::MAX_QUALITY;
 const MAX_META_BLOCK_SIZE: usize = 1 << 24;
 const MIN_MATCH_BYTES: usize = 4;
 const LITERAL_ALPHABET_SIZE: usize = 256;
@@ -45,6 +45,8 @@ const INITIAL_DISTANCE_RING: [usize; 4] = [INITIAL_LAST_DISTANCE, 11, 15, 16];
 pub(crate) struct Workspace {
     /// Hash table of the q0 one-pass encoder for pieces above 16 KiB.
     one_pass_table: Vec<u16>,
+    /// Hash table of the q0 encoder for inputs above 64 KiB.
+    long_table: Vec<u32>,
     q1: q1::Workspace,
     two_pass: two_pass::Commands,
     q2: q2::Workspace,
@@ -149,6 +151,16 @@ struct PrefixCodeScratch {
 }
 
 impl PrefixCodeScratch {
+    fn heap_size(&self) -> usize {
+        vec_bytes(&self.used)
+            + vec_bytes(&self.keys)
+            + vec_bytes(&self.sorted_keys)
+            + vec_bytes(&self.parent_keys)
+            + vec_bytes(&self.parents)
+            + vec_bytes(&self.lengths)
+            + vec_bytes(&self.tree)
+    }
+
     fn reserve_for(&mut self, frequency_symbols: usize, tree_symbols: usize) {
         self.used
             .reserve(frequency_symbols.saturating_sub(self.used.capacity()));
@@ -184,8 +196,25 @@ pub fn compress_with_options(input: &[u8], options: &Options) -> Result<Vec<u8>,
     compress_with_options_workspace(input, options, &mut workspace)
 }
 
+/// Bytes the elements of `vec` take on the heap.
+fn vec_bytes<T>(vec: &Vec<T>) -> usize {
+    vec.capacity() * core::mem::size_of::<T>()
+}
+
 impl Workspace {
-    fn reset_stream(&mut self) {
+    /// Bytes the tables and buffers made so far take on the heap.
+    pub(crate) fn heap_size(&self) -> usize {
+        vec_bytes(&self.one_pass_table)
+            + vec_bytes(&self.long_table)
+            + self.q1.heap_size()
+            + self.two_pass.heap_size()
+            + self.q2.heap_size()
+            + self.q3.heap_size()
+            + self.q4.heap_size()
+            + self.q5.heap_size()
+    }
+
+    pub(crate) fn reset_stream(&mut self) {
         self.distance_ring = DistanceRing::default();
         self.last_byte = 0;
         self.load_distance_ring();
@@ -752,7 +781,12 @@ impl EncoderPlan {
             }
 
             if global_max_backward_distance >= one_pass::LONG_MAX_DISTANCE {
-                one_pass::write_long(writer, input, &mut workspace.distance_ring)?;
+                one_pass::write_long(
+                    writer,
+                    input,
+                    &mut workspace.long_table,
+                    &mut workspace.distance_ring,
+                )?;
             } else {
                 write_one_pass_meta_blocks(
                     writer,

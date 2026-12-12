@@ -61,6 +61,16 @@ pub(super) struct Workspace {
     prefix: PrefixCodeScratch,
 }
 
+impl Workspace {
+    pub(super) fn heap_size(&self) -> usize {
+        super::vec_bytes(&self.table)
+            + super::vec_bytes(&self.short_table)
+            + super::vec_bytes(&self.batch.commands)
+            + super::vec_bytes(&self.batch.literal_spans)
+            + self.prefix.heap_size()
+    }
+}
+
 impl Batch {
     fn with_capacity(capacity: usize) -> Self {
         Self {

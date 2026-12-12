@@ -6,6 +6,7 @@ AGENTS.md
 target/
 corpus/
 .chart_hw
+.perf_hw
 /fuzz/artifacts/
 /jsr/src/pkg/
 /jsr/src/pkg-tmp/

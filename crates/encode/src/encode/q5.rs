@@ -56,6 +56,12 @@ impl Default for Workspace {
 }
 
 impl Workspace {
+    pub(super) fn heap_size(&self) -> usize {
+        super::vec_bytes(&self.counts) + super::vec_bytes(&self.buckets)
+    }
+}
+
+impl Workspace {
     pub(super) const fn set_dist_cache(&mut self, dist_cache: [usize; 4]) {
         self.dist_cache = dist_cache;
     }

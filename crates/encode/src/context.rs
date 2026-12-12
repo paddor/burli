@@ -50,6 +50,13 @@ impl Compressor {
         self.options = options;
     }
 
+    /// Bytes this compressor holds on the heap: the match-finder tables of
+    /// the qualities and input sizes it has compressed so far, and its
+    /// output buffers.
+    pub fn heap_size(&self) -> usize {
+        self.workspace.heap_size() + self.writer.capacity() + self.scratch.capacity()
+    }
+
     /// Compress `input` into a new `Vec`.
     ///
     /// # Errors

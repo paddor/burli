@@ -347,6 +347,11 @@ impl BitWriter {
         self.bit_len = 0;
     }
 
+    /// Bytes of output the writer can hold without allocating.
+    pub fn capacity(&self) -> usize {
+        self.output.capacity()
+    }
+
     pub fn reserve(&mut self, additional: usize) {
         self.output.reserve(additional);
     }

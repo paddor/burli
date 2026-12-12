@@ -80,6 +80,12 @@ pub(super) struct Commands {
     ring: DistanceRing,
 }
 
+impl Commands {
+    pub(super) fn heap_size(&self) -> usize {
+        super::vec_bytes(&self.copies)
+    }
+}
+
 impl Default for Commands {
     fn default() -> Self {
         Self {

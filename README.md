@@ -61,6 +61,10 @@ let original = decompressor.decompress(&compressed)?;
 burli::validate(&compressed)?;
 ```
 
+Qualities run from 0 to `burli::MAX_QUALITY` (5). More in
+[examples](examples/README.md): many short messages with reused contexts,
+bounded decoding of untrusted input, and push decoding.
+
 ### Streaming
 
 ```rust

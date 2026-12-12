@@ -58,7 +58,7 @@ impl Lookup {
 /// a root table of [`ROOT_SIZE`] entries per code, then the second-level
 /// tables. A single-symbol code fills its root with zero-length entries, so
 /// it decodes like any other code.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct CodeGroup {
     entries: Vec<Lookup>,
     count: usize,
@@ -72,6 +72,22 @@ pub(crate) struct CodeGroup {
 }
 
 impl CodeGroup {
+    /// Bytes the tables take on the heap.
+    pub(crate) fn heap_size(&self) -> usize {
+        (self.entries.capacity() + self.wide.capacity()) * core::mem::size_of::<Lookup>()
+    }
+
+    /// A group with no codes and no buffers yet, for [`Self::read_into`].
+    pub(crate) const fn empty() -> Self {
+        Self {
+            entries: Vec::new(),
+            count: 0,
+            max_bits: 0,
+            wants_wide: false,
+            wide: Vec::new(),
+        }
+    }
+
     /// Reads `count` prefix codes over `alphabet_size` symbols. With `wide`,
     /// a group of one code with codes longer than [`ROOT_BITS`] also builds a
     /// [`WIDE_ROOT_SIZE`] root.
@@ -87,6 +103,39 @@ impl CodeGroup {
             group.read_code_with(reader, tree, alphabet_size, &mut lists)?;
         }
         Ok(group)
+    }
+
+    /// As [`Self::read`], into this group, which keeps its buffers. Reading
+    /// a code writes every root entry of it, so kept entries need no
+    /// clearing first.
+    pub(crate) fn read_into(
+        &mut self,
+        reader: &mut BitReader<'_>,
+        count: usize,
+        alphabet_size: usize,
+        wide: bool,
+    ) -> Result<(), DecompressError> {
+        if alphabet_size == 0 || alphabet_size > MAX_ALPHABET_SIZE {
+            return Err(BurliError::Format("invalid Brotli Huffman alphabet size"));
+        }
+        let roots = count * ROOT_SIZE;
+        if self.entries.capacity() < roots {
+            // A first read allocates as `read` does, without the growth path.
+            self.entries = vec![Lookup::EMPTY; roots];
+        } else if self.entries.len() > roots {
+            self.entries.truncate(roots);
+        } else {
+            self.entries.resize(roots, Lookup::EMPTY);
+        }
+        self.count = count;
+        self.max_bits = 0;
+        self.wants_wide = wide && count == 1;
+        self.wide.clear();
+        let mut lists = SymbolLists::new();
+        for tree in 0..count {
+            self.read_code_with(reader, tree, alphabet_size, &mut lists)?;
+        }
+        Ok(())
     }
 
     /// A group of `count` codes over `alphabet_size` symbols, which
@@ -192,7 +241,8 @@ impl CodeGroup {
                 let max_bits = lists.max_bits();
                 build_code::<ROOT_SIZE>(&mut self.entries, base, lists, max_bits);
                 if self.wants_wide && long_code_share(&lists.counts) > WIDE_ROOT_MIN_SHARE {
-                    self.wide = vec![Lookup::EMPTY; WIDE_ROOT_SIZE];
+                    self.wide.clear();
+                    self.wide.resize(WIDE_ROOT_SIZE, Lookup::EMPTY);
                     build_code::<WIDE_ROOT_SIZE>(&mut self.wide, 0, lists, max_bits);
                 }
                 self.max_bits = self.max_bits.max(max_bits);

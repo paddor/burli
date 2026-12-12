@@ -21,6 +21,11 @@ mod metablock;
 
 pub use burli_core::{CompressError, Options};
 
+/// Highest quality the encoder implements. Brotli defines qualities up to
+/// 11, and [`Options::with_quality`] accepts them, but encoding above this
+/// one returns [`CompressError::Unsupported`].
+pub const MAX_QUALITY: u8 = 5;
+
 /// Compress `input` at Brotli `quality`.
 ///
 /// # Errors

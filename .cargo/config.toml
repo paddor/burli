@@ -1,3 +1,22 @@
 [build]
 rustflags = ["-C", "target-cpu=native", "-C", "llvm-args=--align-loops=32"]
 
+# Keep jumps inside 32-byte windows on x86-64 Linux. Skylake-family CPUs
+# (Skylake through Comet Lake) with the microcode fix for the "JCC erratum"
+# keep code out of the uop cache when a jump crosses or ends on a 32-byte
+# boundary. On an i7-8700B this moved burli's encode and decode speed by
+# 7-12% with no source change. Target rustflags replace the build rustflags
+# above, so they repeat them. A RUSTFLAGS environment variable (as set in CI)
+# replaces both.
+[target.x86_64-unknown-linux-gnu]
+rustflags = [
+    "-C", "target-cpu=native",
+    "-C", "llvm-args=--align-loops=32",
+    "-C", "llvm-args=-x86-branches-within-32B-boundaries",
+]
+
+# Give Google Brotli C (built by the bench through brotlic-sys and cc) the
+# same CPU target, loop alignment and jump placement, so the benchmarks
+# compare both codecs on equal terms. gcc syntax (binutils 2.34+).
+[env]
+CFLAGS_x86_64_unknown_linux_gnu = "-march=native -falign-loops=32 -Wa,-mbranches-within-32B-boundaries"

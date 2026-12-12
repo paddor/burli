@@ -10,7 +10,7 @@
 //! command and distance codes from the counts of the block before. Blocks
 //! that look incompressible take only literals, or are stored.
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::vec::Vec;
 
 use burli_core::{
     CompressError,
@@ -163,9 +163,10 @@ fn write_with<const TABLE_SIZE: usize, C: Code>(
 pub(super) fn write_long(
     writer: &mut BitWriter,
     input: &[u8],
+    table: &mut Vec<u32>,
     ring: &mut DistanceRing,
 ) -> Result<(), CompressError> {
-    let mut table: Box<[u32; LONG_TABLE_SIZE]> = vec![0; LONG_TABLE_SIZE]
+    let table: &mut [u32; LONG_TABLE_SIZE] = super::reset_table(table, LONG_TABLE_SIZE, 0)
         .try_into()
         .expect("table of LONG_TABLE_SIZE entries");
     // Counts of the block before, unless `fresh`.
@@ -202,7 +203,7 @@ pub(super) fn write_long(
                     writer,
                     &input[..end],
                     start,
-                    &mut table,
+                    table,
                     &literals,
                     &code,
                     ring,
@@ -1005,14 +1006,26 @@ mod tests {
     fn low_compressibility_blocks_take_literal_codes() {
         let skewed = random_bytes(3 * LONG_BLOCK + 1000, true);
         let mut writer = BitWriter::new();
-        write_long(&mut writer, &skewed, &mut DistanceRing::default()).unwrap();
+        write_long(
+            &mut writer,
+            &skewed,
+            &mut Vec::new(),
+            &mut DistanceRing::default(),
+        )
+        .unwrap();
         // About 6.7 bits per byte, with the high bit.
         assert!(writer.written_bits() < skewed.len() * 7);
 
         // Uniform bytes take no code, and their blocks go out stored.
         let uniform = random_bytes(2 * LONG_BLOCK, false);
         let mut writer = BitWriter::new();
-        write_long(&mut writer, &uniform, &mut DistanceRing::default()).unwrap();
+        write_long(
+            &mut writer,
+            &uniform,
+            &mut Vec::new(),
+            &mut DistanceRing::default(),
+        )
+        .unwrap();
         assert!(writer.written_bits() >= uniform.len() * 8);
 
         for input in [&skewed, &uniform] {

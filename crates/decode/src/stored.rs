@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::{
-    compressed::{DistancePolicy, DistanceRing, MetaBlockDecodeParams},
+    compressed::{CodeTables, DistancePolicy, DistanceRing, MetaBlockDecodeParams},
     dictionary::RawDictionary,
 };
 use burli_core::{
@@ -50,6 +50,7 @@ pub(crate) fn decompress_concat_payload_with_limit(
     let mut output = Vec::new();
     let mut reader = BitReader::new(input);
     let mut distances = DistanceRing::new();
+    let mut tables = CodeTables::default();
     let mut has_copy = false;
 
     while reader.consumed_bits() < payload_bit_len {
@@ -99,6 +100,7 @@ pub(crate) fn decompress_concat_payload_with_limit(
                         raw_dictionary: RawDictionary::empty(),
                     },
                     &mut distances,
+                    &mut tables,
                     DistancePolicy::LocalOnly,
                 )?;
             }
@@ -129,6 +131,7 @@ pub(crate) fn validate(input: &[u8]) -> Result<(), DecompressError> {
     let window_bits = read_window_bits(&mut reader)?;
     let window_size = (1_usize << window_bits) - 16;
     let mut distances = DistanceRing::new();
+    let mut tables = CodeTables::default();
     // Keep only sliding-window history. Delay compaction until the largest
     // legal meta-block so validation does not repeatedly move the window.
     let mut output = Vec::new();
@@ -166,6 +169,7 @@ pub(crate) fn validate(input: &[u8]) -> Result<(), DecompressError> {
                         raw_dictionary: RawDictionary::empty(),
                     },
                     &mut distances,
+                    &mut tables,
                 )?;
                 if is_last {
                     finish_stream(&reader)?;
@@ -189,6 +193,24 @@ pub(crate) fn decompress_into_empty_with_limit(
     max_output_size: usize,
     output: &mut Vec<u8>,
     raw_dictionary: RawDictionary<'_>,
+) -> Result<usize, DecompressError> {
+    decompress_into_empty_with_tables(
+        input,
+        max_output_size,
+        output,
+        raw_dictionary,
+        &mut CodeTables::default(),
+    )
+}
+
+/// As [`decompress_into_empty_with_limit`], reading prefix codes into
+/// `tables`.
+pub(crate) fn decompress_into_empty_with_tables(
+    input: &[u8],
+    max_output_size: usize,
+    output: &mut Vec<u8>,
+    raw_dictionary: RawDictionary<'_>,
+    tables: &mut CodeTables,
 ) -> Result<usize, DecompressError> {
     debug_assert_eq!(*output, b"");
 
@@ -240,6 +262,7 @@ pub(crate) fn decompress_into_empty_with_limit(
                         raw_dictionary,
                     },
                     &mut distances,
+                    tables,
                 )?;
                 if is_last {
                     finish_stream(&reader)?;

@@ -20,8 +20,9 @@ The public crate exposes four layers:
 
 Reusable contexts keep internal work buffers between calls. The compressor keeps
 match-finder tables, bit-writer capacity, and a scratch buffer for slice output.
-The decompressor keeps a scratch output buffer for append and slice calls, so
-failed decodes do not partially modify caller buffers.
+The decompressor keeps its prefix code tables. It decodes into an empty `Vec` in
+place, and into a scratch buffer for appends and slices, so failed decodes do
+not partially modify caller buffers. `heap_size` on both reports what they hold.
 
 ## Bit I/O
 
@@ -69,6 +70,12 @@ order. That is canonical order, so building a table walks the lists, with no
 length array and no sort. The root fills to the width of its longest code and
 then doubles. Second-level sizes come from the length counts first, so the
 buffer grows once per code.
+
+The one-shot decoder reads the codes of each meta-block into the buffers of
+the one before, and a `Decompressor` keeps them across streams. Each code
+writes its whole root and appends its second-level tables, so the buffers
+need no zeroing, and short streams make no table allocations after the
+first.
 
 A meta-block of 4 KiB or more with one literal code also builds a 10-bit root
 when codes longer than 8 bits cover over 1/8 of the code space. Binary data
@@ -205,6 +212,18 @@ from its counts, and the commands go out in one pass through a bit sink
 sized from those counts. q2 meta-blocks of up to 1024 commands use fixed
 command and distance codes instead.
 
+### Small Inputs
+
+q3 inputs of up to 16 KiB and q4 inputs of up to 8 KiB take hash tables sized
+for their positions: 2^13 and 2^14 `u32` entries. A one-shot call then
+neither zeroes nor faults in a table many times its input, and its workspace
+stays below glibc's 128 KiB mmap threshold, so each call does not map fresh
+pages. One-shot q2 inputs from 4 KiB up to 16 KiB take the q3 matcher without
+lazy matching and its small table. Above 8 KiB, the smaller q4 table lost
+ratio and gained no speed. q5 keeps its tables: an extra collector instance
+kept LLVM from inlining the q5 collectors of larger inputs, which then ran up
+to 5% slower.
+
 ### Low-Compressibility Literals
 
 Blocks that the low-compressibility sampler flags take literal-only
@@ -230,7 +249,8 @@ code-length tree.
 `StreamEncoder` buffers input until the configured block size and writes each
 chunk as a meta-block. It keeps the encoder workspace and bit writer across
 writes. `finish` flushes buffered input, writes the final empty meta-block, and
-returns the wrapped writer.
+returns the wrapped writer. `reset` does the same, then starts the next stream
+into a new writer with the same workspace and buffers.
 
 `PushDecoder` decodes in steps from the input it has taken: the stream
 header, each meta-block header, stored and metadata bytes, and each
