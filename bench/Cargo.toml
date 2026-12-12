@@ -18,7 +18,7 @@ serde_json = "1"
 # Used only by the burli_bench example.
 [dev-dependencies]
 rust-brotli = { package = "brotli", version = "8.0.4" }
-mbrotli = "=0.5.19"
+mbrotli = "=0.5.23"
 sha2 = "0.10"
 
 [[example]]
