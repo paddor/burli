@@ -312,8 +312,8 @@ impl Decompressor {
     }
 }
 
-#[pymodule]
-fn _burli(module: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pymodule(name = "_burli")]
+fn burli_module(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("error", module.py().get_type::<error>())?;
     module.add("MODE_GENERIC", MODE_GENERIC)?;
     module.add("MODE_TEXT", MODE_TEXT)?;
