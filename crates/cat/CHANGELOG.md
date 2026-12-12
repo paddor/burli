@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-12
+
+- Update `burli-core` to `0.3.3`, `burli-encode` to `0.3.7`, and `burli-decode`
+  to `0.3.7`.
+
 ## [0.2.8] - 2026-10-28
 
 - Update `burli-encode` to `0.3.6`, which keeps hash tables above 16 KiB off
