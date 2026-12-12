@@ -72,6 +72,12 @@ impl Decompressor {
         }
     }
 
+    /// Bytes this decompressor holds on the heap: its prefix code tables,
+    /// scratch output, and copy of the raw dictionary.
+    pub fn heap_size(&self) -> usize {
+        self.tables.heap_size() + self.scratch.capacity() + self.raw_dictionary.heap_size()
+    }
+
     /// Return current decode options.
     pub fn options(&self) -> Options {
         Options::new().with_max_output_size(self.max_output_size)

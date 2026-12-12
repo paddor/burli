@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Add `Decompressor::heap_size`.
 - One-shot decoding reads the prefix codes of each meta-block into the
   table buffers of the one before. A `Decompressor` keeps them across
   calls, so short streams make no table allocations after the first, and

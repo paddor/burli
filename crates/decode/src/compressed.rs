@@ -102,6 +102,10 @@ pub(crate) struct CodeTables {
 }
 
 impl CodeTables {
+    pub(crate) fn heap_size(&self) -> usize {
+        self.literal.heap_size() + self.command.heap_size() + self.distance.heap_size()
+    }
+
     pub(crate) const fn new() -> Self {
         Self {
             literal: CodeGroup::empty(),

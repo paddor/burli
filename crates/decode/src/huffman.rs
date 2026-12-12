@@ -72,6 +72,11 @@ pub(crate) struct CodeGroup {
 }
 
 impl CodeGroup {
+    /// Bytes the tables take on the heap.
+    pub(crate) fn heap_size(&self) -> usize {
+        (self.entries.capacity() + self.wide.capacity()) * core::mem::size_of::<Lookup>()
+    }
+
     /// A group with no codes and no buffers yet, for [`Self::read_into`].
     pub(crate) const fn empty() -> Self {
         Self {

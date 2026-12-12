@@ -22,7 +22,7 @@ Reusable contexts keep internal work buffers between calls. The compressor keeps
 match-finder tables, bit-writer capacity, and a scratch buffer for slice output.
 The decompressor keeps its prefix code tables. It decodes into an empty `Vec` in
 place, and into a scratch buffer for appends and slices, so failed decodes do
-not partially modify caller buffers.
+not partially modify caller buffers. `heap_size` on both reports what they hold.
 
 ## Bit I/O
 

@@ -157,3 +157,50 @@ fn decompressor_decompress_into_an_empty_vec_decodes_in_place() {
     );
     assert_eq!(output, b"");
 }
+
+#[test]
+fn heap_size_counts_what_contexts_hold() {
+    use std::io::Write;
+
+    let inputs = [100, 3_000, 16 * 1024, 70_000, 300_000].map(text);
+    let streams = inputs
+        .each_ref()
+        .map(|input| burli::compress(input, 5).unwrap());
+    let live = || LIVE.with(Cell::get);
+    let start = live();
+    let mut compressors =
+        [0, 1, 2, 3, 4, 5].map(|quality| burli::Compressor::new(quality).unwrap());
+    let mut decompressor = burli::Decompressor::with_raw_dictionary(
+        burli::decode::RawDictionary::new(b"level=INFO service=ingest"),
+    );
+    let mut encoders =
+        [0, 1, 5].map(|quality| burli::StreamEncoder::new(Vec::new(), quality).unwrap());
+    let mut output = Vec::new();
+    let mut back = Vec::new();
+    for (input, stream) in inputs.iter().zip(&streams) {
+        for compressor in &mut compressors {
+            output.clear();
+            compressor.compress_into(input, &mut output).unwrap();
+        }
+        back.clear();
+        decompressor.decompress_into(stream, &mut back).unwrap();
+        decompressor.decompress_into(stream, &mut back).unwrap();
+        for encoder in &mut encoders {
+            encoder.write_all(input).unwrap();
+            drop(encoder.reset(Vec::new()).unwrap());
+        }
+
+        let held = compressors
+            .iter()
+            .map(burli::Compressor::heap_size)
+            .sum::<usize>()
+            + decompressor.heap_size()
+            + encoders
+                .iter()
+                .map(|encoder| encoder.heap_size() + encoder.get_ref().capacity())
+                .sum::<usize>()
+            + output.capacity()
+            + back.capacity();
+        assert_eq!(live() - start, held as isize, "after {} bytes", input.len());
+    }
+}

@@ -151,6 +151,16 @@ struct PrefixCodeScratch {
 }
 
 impl PrefixCodeScratch {
+    fn heap_size(&self) -> usize {
+        vec_bytes(&self.used)
+            + vec_bytes(&self.keys)
+            + vec_bytes(&self.sorted_keys)
+            + vec_bytes(&self.parent_keys)
+            + vec_bytes(&self.parents)
+            + vec_bytes(&self.lengths)
+            + vec_bytes(&self.tree)
+    }
+
     fn reserve_for(&mut self, frequency_symbols: usize, tree_symbols: usize) {
         self.used
             .reserve(frequency_symbols.saturating_sub(self.used.capacity()));
@@ -186,7 +196,24 @@ pub fn compress_with_options(input: &[u8], options: &Options) -> Result<Vec<u8>,
     compress_with_options_workspace(input, options, &mut workspace)
 }
 
+/// Bytes the elements of `vec` take on the heap.
+fn vec_bytes<T>(vec: &Vec<T>) -> usize {
+    vec.capacity() * core::mem::size_of::<T>()
+}
+
 impl Workspace {
+    /// Bytes the tables and buffers made so far take on the heap.
+    pub(crate) fn heap_size(&self) -> usize {
+        vec_bytes(&self.one_pass_table)
+            + vec_bytes(&self.long_table)
+            + self.q1.heap_size()
+            + self.two_pass.heap_size()
+            + self.q2.heap_size()
+            + self.q3.heap_size()
+            + self.q4.heap_size()
+            + self.q5.heap_size()
+    }
+
     pub(crate) fn reset_stream(&mut self) {
         self.distance_ring = DistanceRing::default();
         self.last_byte = 0;

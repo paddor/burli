@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add `BitWriter::capacity`.
+
 ## [0.3.2] - 2026-10-28
 
 - Enforce `#![forbid(unsafe_code)]`. The `paranoid` feature has no effect

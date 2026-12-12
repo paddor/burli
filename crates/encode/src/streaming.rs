@@ -100,6 +100,17 @@ impl<W: Write> StreamEncoder<W> {
         Ok(finished)
     }
 
+    /// Bytes this encoder holds on the heap: its match-finder tables made
+    /// so far and its input and output buffers. The wrapped writer is not
+    /// counted.
+    pub fn heap_size(&self) -> usize {
+        core::mem::size_of::<crate::encode::Workspace>()
+            + self.workspace.heap_size()
+            + self.writer.capacity()
+            + self.buffered.capacity()
+            + self.pending_output.capacity()
+    }
+
     fn start_stream(&mut self) -> Result<(), CompressError> {
         self.writer.clear();
         self.buffered.clear();

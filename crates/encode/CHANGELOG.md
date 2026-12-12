@@ -6,6 +6,7 @@
 - Add `StreamEncoder::reset`, which finishes the stream and starts the next
   one into a new writer with the same workspace and buffers. After a writer
   error, a repeated call resumes where the writer failed.
+- Add `heap_size` to `Compressor` and `StreamEncoder`.
 - q3 inputs of up to 16 KiB and q4 inputs of up to 8 KiB take hash tables
   sized for their positions. One-shot q3 encodes 2 to 16 KiB slices of
   Silesia files 46% to 72% faster, with output up to 0.6% larger. q4

@@ -71,6 +71,11 @@ impl RawDictionary {
         Self { bytes }
     }
 
+    /// Bytes the dictionary takes on the heap.
+    pub(crate) fn heap_size(&self) -> usize {
+        self.bytes.capacity()
+    }
+
     /// Return dictionary bytes.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
