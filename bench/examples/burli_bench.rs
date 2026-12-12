@@ -1,5 +1,6 @@
 extern crate libc;
 
+use brotlic_sys::{BrotliDecoderDecompress, BrotliEncoderCompress, BrotliEncoderMaxCompressedSize};
 use libc::c_int;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -15,25 +16,6 @@ const MAX_BENCH_QUALITY: u8 = 5;
 const DEFAULT_WINDOW_BITS: u8 = 22;
 const BROTLI_MODE_GENERIC: c_int = 0;
 const BROTLI_DECODER_RESULT_SUCCESS: c_int = 1;
-
-unsafe extern "C" {
-    fn BrotliEncoderMaxCompressedSize(input_size: usize) -> usize;
-    fn BrotliEncoderCompress(
-        quality: c_int,
-        lgwin: c_int,
-        mode: c_int,
-        input_size: usize,
-        input_buffer: *const u8,
-        encoded_size: *mut usize,
-        encoded_buffer: *mut u8,
-    ) -> c_int;
-    fn BrotliDecoderDecompress(
-        encoded_size: usize,
-        encoded_buffer: *const u8,
-        decoded_size: *mut usize,
-        decoded_buffer: *mut u8,
-    ) -> c_int;
-}
 
 #[derive(Clone, Copy)]
 enum CorpusSet {

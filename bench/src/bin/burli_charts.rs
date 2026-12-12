@@ -271,7 +271,7 @@ impl Config {
             target: std::env::consts::ARCH.into(),
             hw_label: detect_hardware(),
             codecs: vec![
-                codec("google-brotli", google_brotli_label(), 0x2563eb, 0x1d4ed8),
+                codec("google-brotli", "Google Brotli C 1.2.1", 0x2563eb, 0x1d4ed8),
                 codec("burli", "burli", 0xf87171, 0xc45050),
                 codec("rust-brotli", "rust-brotli 8.0.4", 0x4ade80, 0x3aaf60),
                 codec("mbrotli", "mbrotli 0.5.19", 0xfbbf24, 0xd97706),
@@ -297,22 +297,6 @@ fn codec(key: &'static str, label: impl Into<String>, color: u32, dim: u32) -> C
         color: hex_color(color),
         dim: hex_color(dim),
     }
-}
-
-fn google_brotli_label() -> String {
-    let version = std::process::Command::new("pkg-config")
-        .args(["--modversion", "libbrotlienc"])
-        .output()
-        .ok()
-        .and_then(|output| {
-            output
-                .status
-                .success()
-                .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        })
-        .filter(|version| !version.is_empty())
-        .unwrap_or_else(|| "unknown".to_owned());
-    format!("Google Brotli C {version}")
 }
 
 fn hex_color(v: u32) -> RGBColor {
