@@ -135,3 +135,25 @@ fn validate_does_not_reserve_the_window() {
     let ((), peak) = peak_heap(|| burli::validate(&stream).unwrap());
     assert!(peak < 64 * 1024, "peak heap {peak} bytes");
 }
+
+#[test]
+fn decompressor_decompress_into_an_empty_vec_decodes_in_place() {
+    let data = text(256 * 1024);
+    let stream = google_brotli(&data);
+    let mut decompressor = burli::Decompressor::new();
+    let (output, peak) = peak_heap(|| {
+        let mut output = Vec::new();
+        decompressor.decompress_into(&stream, &mut output).unwrap();
+        output
+    });
+    assert_eq!(output, data);
+    assert!(peak < data.len() * 3 / 2, "peak heap {peak} bytes");
+
+    let mut output = Vec::new();
+    assert!(
+        decompressor
+            .decompress_into(&stream[..stream.len() - 1], &mut output)
+            .is_err()
+    );
+    assert_eq!(output, b"");
+}

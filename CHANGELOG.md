@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `Decompressor` keeps its prefix code tables across calls, and
+  `decompress_into` decodes into an empty `Vec` in place. A kept
+  decompressor decodes 256 B to 1 MiB streams 2% to 5% faster, and stored
+  data 85% faster, which it used to decode into scratch and copy.
+
 ## [0.3.8] - 2026-10-28
 
 - Compression takes at most 120 KiB of stack, down from 608 KiB with LTO.

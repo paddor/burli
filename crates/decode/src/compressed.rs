@@ -91,17 +91,39 @@ pub(crate) enum DistancePolicy {
     LocalOnly,
 }
 
+/// The literal, command, and distance codes of a meta-block. Kept across
+/// meta-blocks, and in a [`crate::Decompressor`] across streams, they read
+/// new codes without allocating or zeroing their tables again.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CodeTables {
+    literal: CodeGroup,
+    command: CodeGroup,
+    distance: CodeGroup,
+}
+
+impl CodeTables {
+    pub(crate) const fn new() -> Self {
+        Self {
+            literal: CodeGroup::empty(),
+            command: CodeGroup::empty(),
+            distance: CodeGroup::empty(),
+        }
+    }
+}
+
 pub(crate) fn decode_meta_block_with_base(
     reader: &mut BitReader<'_>,
     output: &mut Vec<u8>,
     params: MetaBlockDecodeParams<'_>,
     distances: &mut DistanceRing,
+    tables: &mut CodeTables,
 ) -> Result<(), DecompressError> {
     decode_meta_block_with_base_and_policy(
         reader,
         output,
         params,
         distances,
+        tables,
         DistancePolicy::Standard,
     )
     .map(|_| ())
@@ -112,6 +134,7 @@ pub(crate) fn decode_meta_block_with_base_and_policy(
     output: &mut Vec<u8>,
     params: MetaBlockDecodeParams<'_>,
     distances: &mut DistanceRing,
+    tables: &mut CodeTables,
     distance_policy: DistancePolicy,
 ) -> Result<bool, DecompressError> {
     let start = output.len();
@@ -141,19 +164,24 @@ pub(crate) fn decode_meta_block_with_base_and_policy(
 
     let mut header = read_header(reader)?;
 
-    let literal_codes = CodeGroup::read(
+    let CodeTables {
+        literal: literal_codes,
+        command: command_codes,
+        distance: distance_codes,
+    } = tables;
+    literal_codes.read_into(
         reader,
         header.literal_tree_count,
         LITERAL_ALPHABET_SIZE,
         params.len >= WIDE_ROOT_MIN_LEN,
     )?;
-    let command_codes = CodeGroup::read(
+    command_codes.read_into(
         reader,
         header.commands.types(),
         COMMAND_ALPHABET_SIZE,
         false,
     )?;
-    let distance_codes = CodeGroup::read(
+    distance_codes.read_into(
         reader,
         header.distance_tree_count,
         header.distance_alphabet_size,
@@ -171,9 +199,9 @@ pub(crate) fn decode_meta_block_with_base_and_policy(
         room,
         output_base: params.output_base,
         window_size,
-        literal_codes: &literal_codes,
-        command_codes: &command_codes,
-        distance_codes: &distance_codes,
+        literal_codes,
+        command_codes,
+        distance_codes,
         raw_dictionary: params.raw_dictionary,
         single_literal_code: None,
     };
@@ -1673,6 +1701,7 @@ mod tests {
                 raw_dictionary: RawDictionary::empty(),
             },
             &mut DistanceRing::new(),
+            &mut CodeTables::new(),
         )
         .unwrap();
         (output, data)

@@ -2,18 +2,20 @@ use alloc::vec::Vec;
 
 use burli_core::{DecompressError, format::DEFAULT_MAX_OUTPUT_SIZE};
 
-use crate::{Options, RawDictionary};
+use crate::{Options, RawDictionary, compressed::CodeTables, stored};
 
 #[derive(Clone, Debug)]
 /// Reusable one-shot Brotli decompressor.
 ///
-/// The decompressor keeps scratch output capacity across
-/// [`decompress_into`](Self::decompress_into) and
+/// The decompressor keeps its prefix code tables across calls, and scratch
+/// output capacity across [`decompress_into`](Self::decompress_into) calls
+/// on non-empty vectors and
 /// [`decompress_into_slice`](Self::decompress_into_slice) calls.
 pub struct Decompressor {
     max_output_size: usize,
     raw_dictionary: RawDictionary,
     scratch: Vec<u8>,
+    tables: CodeTables,
 }
 
 impl Decompressor {
@@ -23,6 +25,7 @@ impl Decompressor {
             max_output_size: DEFAULT_MAX_OUTPUT_SIZE,
             raw_dictionary: RawDictionary::empty(),
             scratch: Vec::new(),
+            tables: CodeTables::new(),
         }
     }
 
@@ -32,6 +35,7 @@ impl Decompressor {
             max_output_size: options.max_output_size(),
             raw_dictionary: RawDictionary::empty(),
             scratch: Vec::new(),
+            tables: CodeTables::new(),
         }
     }
 
@@ -64,6 +68,7 @@ impl Decompressor {
             max_output_size: options.max_output_size(),
             raw_dictionary: dictionary,
             scratch: Vec::new(),
+            tables: CodeTables::new(),
         }
     }
 
@@ -109,10 +114,24 @@ impl Decompressor {
     ///
     /// Returns an error for malformed streams or output-limit violations.
     pub fn decompress(&mut self, input: &[u8]) -> Result<Vec<u8>, DecompressError> {
-        crate::stored::decompress_with_raw_dictionary_and_limit(
+        let mut output = Vec::new();
+        self.decode(input, self.max_output_size, &mut output)?;
+        Ok(output)
+    }
+
+    /// Decodes `input` into empty `output` with this decompressor's tables.
+    fn decode(
+        &mut self,
+        input: &[u8],
+        max_output_size: usize,
+        output: &mut Vec<u8>,
+    ) -> Result<usize, DecompressError> {
+        stored::decompress_into_empty_with_tables(
             input,
+            max_output_size,
+            output,
             crate::dictionary::RawDictionary::new(self.raw_dictionary.as_bytes()),
-            self.max_output_size,
+            &mut self.tables,
         )
     }
 
@@ -129,16 +148,26 @@ impl Decompressor {
         input: &[u8],
         output: &mut Vec<u8>,
     ) -> Result<usize, DecompressError> {
+        if output.is_empty() {
+            // Decode in place. A failed decode leaves the output empty again.
+            let result = self.decode(input, self.max_output_size, output);
+            if result.is_err() {
+                output.clear();
+            }
+            return result;
+        }
+
+        // Backward references must not reach bytes that were already in
+        // `output`, so decode separately and append.
         let before = output.len();
-        self.scratch.clear();
-        crate::stored::decompress_into_empty_with_limit(
-            input,
-            self.max_output_size,
-            &mut self.scratch,
-            crate::dictionary::RawDictionary::new(self.raw_dictionary.as_bytes()),
-        )?;
-        output.extend_from_slice(&self.scratch);
-        Ok(output.len() - before)
+        let mut scratch = core::mem::take(&mut self.scratch);
+        scratch.clear();
+        let result = self.decode(input, self.max_output_size, &mut scratch);
+        if result.is_ok() {
+            output.extend_from_slice(&scratch);
+        }
+        self.scratch = scratch;
+        result.map(|_| output.len() - before)
     }
 
     /// Decompress `input` into a caller-provided slice.
@@ -156,15 +185,14 @@ impl Decompressor {
         output: &mut [u8],
     ) -> Result<usize, DecompressError> {
         let limit = self.max_output_size.min(output.len());
-        self.scratch.clear();
-        crate::stored::decompress_into_empty_with_limit(
-            input,
-            limit,
-            &mut self.scratch,
-            crate::dictionary::RawDictionary::new(self.raw_dictionary.as_bytes()),
-        )?;
-        output[..self.scratch.len()].copy_from_slice(&self.scratch);
-        Ok(self.scratch.len())
+        let mut scratch = core::mem::take(&mut self.scratch);
+        scratch.clear();
+        let result = self.decode(input, limit, &mut scratch);
+        if result.is_ok() {
+            output[..scratch.len()].copy_from_slice(&scratch);
+        }
+        self.scratch = scratch;
+        result
     }
 }
 

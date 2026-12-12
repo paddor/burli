@@ -20,8 +20,9 @@ The public crate exposes four layers:
 
 Reusable contexts keep internal work buffers between calls. The compressor keeps
 match-finder tables, bit-writer capacity, and a scratch buffer for slice output.
-The decompressor keeps a scratch output buffer for append and slice calls, so
-failed decodes do not partially modify caller buffers.
+The decompressor keeps its prefix code tables. It decodes into an empty `Vec` in
+place, and into a scratch buffer for appends and slices, so failed decodes do
+not partially modify caller buffers.
 
 ## Bit I/O
 
@@ -69,6 +70,12 @@ order. That is canonical order, so building a table walks the lists, with no
 length array and no sort. The root fills to the width of its longest code and
 then doubles. Second-level sizes come from the length counts first, so the
 buffer grows once per code.
+
+The one-shot decoder reads the codes of each meta-block into the buffers of
+the one before, and a `Decompressor` keeps them across streams. Each code
+writes its whole root and appends its second-level tables, so the buffers
+need no zeroing, and short streams make no table allocations after the
+first.
 
 A meta-block of 4 KiB or more with one literal code also builds a 10-bit root
 when codes longer than 8 bits cover over 1/8 of the code space. Binary data

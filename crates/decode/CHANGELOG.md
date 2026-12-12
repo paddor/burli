@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- One-shot decoding reads the prefix codes of each meta-block into the
+  table buffers of the one before. A `Decompressor` keeps them across
+  calls, so short streams make no table allocations after the first, and
+  its `decompress_into` decodes into an empty `Vec` in place instead of
+  through its scratch buffer.
+
 ## [0.3.6] - 2026-10-28
 
 - Add `push::PushDecoder`, which decodes a stream from input and output in
