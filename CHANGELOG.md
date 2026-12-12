@@ -15,6 +15,8 @@
   faster, with output up to 0.6% larger. q4 encodes 2 to 8 KiB slices 3%
   to 14% faster, with output up to 0.2% larger. q2 encodes 4 to 16 KiB
   slices 18% to 49% faster and stays faster than q3.
+- Add examples: a quick start, many short messages with reused contexts,
+  bounded decoding of untrusted input, and push decoding.
 
 ## [0.3.8] - 2026-10-28
 
