@@ -180,6 +180,84 @@ against `System.IO.Compression`. `release-dotnet.yml` builds the native
 libraries on a `burli-dotnet-v*` tag, packs them into one package, and
 publishes it to NuGet through trusted publishing.
 
+## Performance Gate
+
+`burli_perf_verify` measures throughput and ratio for the ways Bürli is
+used: one-shot `compress` at every quality, `compress_into`, a kept
+`Compressor`, a new or reset `StreamEncoder` per body, one-shot `decompress`,
+`decompress_into`, `decompress_into_slice`, a kept `Decompressor`, a new
+`PushDecoder` or `StreamDecoder` per body, and decoding Google Brotli C
+streams at qualities 5 and 11, whose block splits and context modeling
+Bürli's encoder does not write. Inputs run from 64 B messages to 1 MiB
+bodies: generated JSON logs, binary sensor records, random bytes, and slices
+of every Silesia file. Each case runs in a fresh worker process pinned to
+one CPU and reports the best of 7 rounds; a pass over the 77 cases takes
+about 70 s per build. The gate calls Bürli through a library crate
+(`bench/app`), so Bürli's generic and `#[inline]` code compiles as it does
+in applications. Workers run with a fixed `argv[0]` and fixed-size corpus
+paths, so where the binary and the corpus lie does not move their heap.
+
+```bash
+cargo run --release --manifest-path bench/Cargo.toml --bin burli_perf_verify -- \
+  --builds all
+```
+
+Code generation differs between builds, so `--builds` builds the gate several
+ways and runs each, serially:
+
+| Build | Flags |
+|-------|-------|
+| `repo` | the repository's `.cargo/config.toml`: native CPU, 32-byte loop alignment, and the JCC erratum flag on x86-64 Linux; elsewhere also every function on a 64-byte line |
+| `portable` | as dependent crates build, but every function on a 64-byte line (`-Cllvm-args=-align-all-functions=6`) |
+| `portable-lto` | portable with fat LTO and one codegen unit |
+
+Without the JCC erratum flag, a hot loop's speed on Skylake-family CPUs
+depends on its address mod 32, and any code placed before it moves that
+address. The portable builds pin every function to a 64-byte line, so a
+change elsewhere in the binary cannot move them below their floors.
+
+Without `--builds`, the gate runs as built: from the repository root that
+is `repo`.
+
+Floors are per machine and per build, in the ignored `.perf_hw` at the
+repository root:
+
+```text
+[portable.compressor]
+q1_4k_mb_s=153.2
+q1_4k_ratio=3.569
+```
+
+Keys are `<case>_mb_s` and, for encode cases, `<case>_ratio`. Without the
+file, loose smoke floors catch only collapses. To set floors, run a
+known-good build on an idle machine and review the file:
+
+```bash
+cargo run --release --manifest-path bench/Cargo.toml --bin burli_perf_verify -- \
+  --builds all --repeat 5 --suggest 0.95 > .perf_hw
+```
+
+`--suggest F` keeps `F` of each case's median throughput, or less for a case
+whose `--repeat` runs spread widely: three spreads below the median, but no
+less than 85%. Floors only hold for the machine and toolchain they were
+measured on; reset them from a known-good build after a toolchain update.
+
+Options: `--builds LIST` (comma-separated, or `all`), `--list`, `--case NAME`
+(a section or one case, repeatable), `--repeat N` (median of N worker
+processes), and `--measure-only`. `BURLI_PERF_CPU` picks the pinned CPU
+(`none` to leave it unpinned), `BURLI_PERF_ROUNDS` and `BURLI_PERF_ROUND_MS`
+set the timing, `BURLI_PERF_HW` names another floors file, and
+`BURLI_PERF_CORPUS` another Silesia directory. Without all 12 Silesia files
+(`burli_bench` downloads them to `bench/corpus/silesia/`), the `silesia`
+cases are skipped. Each build goes to `perf-<build>` next to the gate's own
+target directory.
+
+Run the gate with `--builds all` before merging encoder or decoder changes
+and before each release. A case below its floor is measured once more,
+keeping the faster run. To compare two commits more finely than the floors
+allow, build the gate for each and run the two binaries alternately with
+`--case` and `--repeat`.
+
 ## Benchmarks And Charts
 
 Benchmarks are deliberate measurement work, not routine verification. The bench

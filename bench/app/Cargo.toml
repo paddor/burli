@@ -1,0 +1,9 @@
+[package]
+name = "burli-bench-app"
+version = "0.0.0"
+publish = false
+edition = "2024"
+description = "Stand-in for an application's library crate, which burli_perf_verify calls burli through"
+
+[dependencies]
+burli = { path = "../.." }

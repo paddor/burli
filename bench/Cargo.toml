@@ -5,17 +5,18 @@ publish = false
 edition = "2024"
 
 [dependencies]
+burli = { path = ".." }
 burli-encode = { path = "../crates/encode" }
+burli-bench-app = { path = "app" }
+libc = "0.2"
+# Google Brotli C 1.2.1, built with cc, so the repo CFLAGS apply.
+brotlic-sys = "=0.2.5"
 plotters = { version = "0.3", default-features = false, features = ["svg_backend"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # Used only by the burli_bench example.
 [dev-dependencies]
-burli = { path = ".." }
-libc = "0.2"
-# Google Brotli C 1.2.1, built with cc, so the repo CFLAGS apply.
-brotlic-sys = "=0.2.5"
 rust-brotli = { package = "brotli", version = "8.0.4" }
 mbrotli = "=0.5.19"
 sha2 = "0.10"
