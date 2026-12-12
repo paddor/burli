@@ -23,7 +23,7 @@ mod tokens;
 mod tune;
 mod two_pass;
 
-const MAX_LITERAL_ONLY_QUALITY: u8 = 5;
+const MAX_LITERAL_ONLY_QUALITY: u8 = crate::MAX_QUALITY;
 const MAX_META_BLOCK_SIZE: usize = 1 << 24;
 const MIN_MATCH_BYTES: usize = 4;
 const LITERAL_ALPHABET_SIZE: usize = 256;

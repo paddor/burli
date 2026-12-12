@@ -111,9 +111,10 @@ fn q0_to_q5_round_trip_through_burli() {
 }
 
 #[test]
-fn q6_encoder_path_returns_unsupported() {
+fn qualities_above_max_quality_return_unsupported() {
+    assert!(burli::compress(b"hello", burli::MAX_QUALITY).is_ok());
     assert!(matches!(
-        burli::compress(b"hello", 6),
+        burli::compress(b"hello", burli::MAX_QUALITY + 1),
         Err(BurliError::Unsupported(_))
     ));
 }

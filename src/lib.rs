@@ -13,6 +13,10 @@
 extern crate alloc;
 
 pub use burli_core::{BurliError, CompressError, DecompressError, Mode, Options, Quality, Result};
+/// Highest quality the encoder implements. Brotli defines qualities up to
+/// 11, and [`Options::with_quality`] accepts them, but encoding above this
+/// one returns [`BurliError::Unsupported`].
+pub use burli_encode::MAX_QUALITY;
 
 /// Decode-specific API surface.
 pub mod decode {

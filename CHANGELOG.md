@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Add `MAX_QUALITY`, the highest quality the encoder implements.
 - `Decompressor` keeps its prefix code tables across calls, and
   `decompress_into` decodes into an empty `Vec` in place. A kept
   decompressor decodes 256 B to 1 MiB streams 2% to 5% faster, and stored
