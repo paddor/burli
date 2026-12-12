@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 - Add `MAX_QUALITY`, the highest quality the encoder implements.
+- Add `StreamEncoder::reset`, which finishes the stream and starts the next
+  one into a new writer with the same workspace and buffers. After a writer
+  error, a repeated call resumes where the writer failed.
 - q3 inputs of up to 16 KiB and q4 inputs of up to 8 KiB take hash tables
   sized for their positions. One-shot q3 encodes 2 to 16 KiB slices of
   Silesia files 46% to 72% faster, with output up to 0.6% larger. q4
@@ -14,6 +17,8 @@
   smaller, and of 8 to 16 KiB slices up to 0.5% larger.
 - The q0 encoder for inputs above 64 KiB and the q4 matcher keep their hash
   tables in the workspace, so contexts and streams reuse them.
+- `StreamEncoder` keeps its input buffer between meta-blocks, and boxes its
+  workspace, so moving a new encoder copies 184 bytes instead of 8 KB.
 
 ## [0.3.6] - 2026-10-28
 

@@ -249,7 +249,8 @@ code-length tree.
 `StreamEncoder` buffers input until the configured block size and writes each
 chunk as a meta-block. It keeps the encoder workspace and bit writer across
 writes. `finish` flushes buffered input, writes the final empty meta-block, and
-returns the wrapped writer.
+returns the wrapped writer. `reset` does the same, then starts the next stream
+into a new writer with the same workspace and buffers.
 
 `PushDecoder` decodes in steps from the input it has taken: the stream
 header, each meta-block header, stored and metadata bytes, and each

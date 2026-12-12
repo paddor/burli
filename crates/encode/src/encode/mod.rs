@@ -187,7 +187,7 @@ pub fn compress_with_options(input: &[u8], options: &Options) -> Result<Vec<u8>,
 }
 
 impl Workspace {
-    fn reset_stream(&mut self) {
+    pub(crate) fn reset_stream(&mut self) {
         self.distance_ring = DistanceRing::default();
         self.last_byte = 0;
         self.load_distance_ring();
