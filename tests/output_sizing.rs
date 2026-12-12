@@ -158,6 +158,7 @@ fn decompressor_decompress_into_an_empty_vec_decodes_in_place() {
     assert_eq!(output, b"");
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn heap_size_counts_what_contexts_hold() {
     use std::io::Write;

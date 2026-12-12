@@ -67,6 +67,22 @@ path = "tests/push.rs"
 name = "burli-roundtrip"
 path = "tests/roundtrip.rs"
 
+[[example]]
+name = "many_messages"
+required-features = ["std"]
+
+[[example]]
+name = "push"
+required-features = ["std"]
+
+[[example]]
+name = "quickstart"
+required-features = ["std"]
+
+[[example]]
+name = "untrusted"
+required-features = ["std"]
+
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 
