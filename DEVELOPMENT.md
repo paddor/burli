@@ -336,9 +336,7 @@ Default implementation set:
 from source. On x86-64 Linux, `.cargo/config.toml` builds Bürli with
 `target-cpu=native`, 32-byte loop alignment, and jumps kept inside 32-byte
 windows (the JCC erratum fix costs Skylake-family CPUs up to 12% otherwise),
-and passes the same settings to C through `CFLAGS`. C rows measured before
-this change came from the system `libbrotli` 1.1.0 without these settings;
-re-run the C baselines before refreshing charts.
+and passes the same settings to C through `CFLAGS`.
 No CLI baseline.
 
 ### Render Charts

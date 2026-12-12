@@ -71,68 +71,68 @@ High compressibility
 10.00x
 </text>
 <polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="70,316 830,316 "/>
-<polyline fill="none" opacity="1" stroke="#2563EB" stroke-width="1" points="537,217 515,190 451,171 436,159 417,132 352,102 "/>
-<circle cx="537" cy="217" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="543" y="217" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#2563EB" stroke-width="1" points="546,217 520,190 459,171 445,159 419,132 367,102 "/>
+<circle cx="546" cy="217" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="552" y="217" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q0
 </text>
-<circle cx="515" cy="190" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="451" cy="171" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="436" cy="159" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="442" y="159" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<circle cx="520" cy="190" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="459" cy="171" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="445" cy="159" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="451" y="159" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q3
 </text>
-<circle cx="417" cy="132" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="352" cy="102" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="358" y="102" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<circle cx="419" cy="132" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="367" cy="102" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="373" y="102" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#F87171" stroke-width="1" points="531,208 512,180 471,167 444,158 432,144 358,109 "/>
-<circle cx="531" cy="208" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="537" y="208" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#F87171" stroke-width="1" points="533,208 520,180 477,167 456,158 442,144 363,109 "/>
+<circle cx="533" cy="208" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="539" y="208" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q0
 </text>
-<circle cx="512" cy="180" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="471" cy="167" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="444" cy="158" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="450" y="158" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<circle cx="520" cy="180" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="477" cy="167" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="456" cy="158" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="462" y="158" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q3
 </text>
-<circle cx="432" cy="144" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="358" cy="109" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="364" y="109" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<circle cx="442" cy="144" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="363" cy="109" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="369" y="109" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="1" points="387,282 383,276 413,186 406,168 372,154 321,141 "/>
-<circle cx="387" cy="282" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="393" y="282" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="1" points="394,282 393,276 422,186 412,168 377,154 328,141 "/>
+<circle cx="394" cy="282" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="400" y="282" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q0
 </text>
-<circle cx="383" cy="276" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="413" cy="186" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="406" cy="168" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="412" y="168" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<circle cx="393" cy="276" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="422" cy="186" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="412" cy="168" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="418" y="168" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q3
 </text>
-<circle cx="372" cy="154" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="321" cy="141" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="327" y="141" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<circle cx="377" cy="154" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="328" cy="141" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="334" y="141" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#FBBF24" stroke-width="1" points="533,217 503,190 441,171 426,159 399,132 359,102 "/>
-<circle cx="533" cy="217" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="539" y="217" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#FBBF24" stroke-width="1" points="547,217 514,190 449,171 437,159 417,132 369,102 "/>
+<circle cx="547" cy="217" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="553" y="217" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q0
 </text>
-<circle cx="503" cy="190" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="441" cy="171" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="426" cy="159" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="432" y="159" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<circle cx="514" cy="190" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="449" cy="171" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="437" cy="159" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="443" y="159" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q3
 </text>
-<circle cx="399" cy="132" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="359" cy="102" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="365" y="102" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<circle cx="417" cy="132" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="369" cy="102" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="375" y="102" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q5
 </text>
 <text x="450" y="350" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
@@ -203,68 +203,68 @@ Medium compressibility
 3.00x
 </text>
 <polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="70,651 830,651 "/>
-<polyline fill="none" opacity="1" stroke="#2563EB" stroke-width="1" points="476,529 442,510 387,490 368,487 334,465 262,446 "/>
-<circle cx="476" cy="529" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="482" y="529" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#2563EB" stroke-width="1" points="483,529 448,510 396,490 377,487 334,465 295,446 "/>
+<circle cx="483" cy="529" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="489" y="529" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q0
 </text>
-<circle cx="442" cy="510" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="387" cy="490" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="368" cy="487" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="374" y="487" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<circle cx="448" cy="510" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="396" cy="490" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="377" cy="487" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="383" y="487" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q3
 </text>
 <circle cx="334" cy="465" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="262" cy="446" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="268" y="446" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<circle cx="295" cy="446" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="301" y="446" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#F87171" stroke-width="1" points="463,515 438,501 403,492 372,490 348,477 268,453 "/>
-<circle cx="463" cy="515" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="469" y="515" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#F87171" stroke-width="1" points="465,515 447,501 410,492 383,490 358,477 273,453 "/>
+<circle cx="465" cy="515" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="471" y="515" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q0
 </text>
-<circle cx="438" cy="501" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="403" cy="492" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="372" cy="490" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="378" y="490" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<circle cx="447" cy="501" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="410" cy="492" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="383" cy="490" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="389" y="490" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q3
 </text>
-<circle cx="348" cy="477" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="268" cy="453" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="274" y="453" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<circle cx="358" cy="477" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="273" cy="453" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="279" y="453" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="1" points="354,594 341,589 350,496 339,491 298,482 236,473 "/>
-<circle cx="354" cy="594" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="360" y="594" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="1" points="362,594 353,589 358,496 344,491 303,482 244,473 "/>
+<circle cx="362" cy="594" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="368" y="594" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q0
 </text>
-<circle cx="341" cy="589" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="350" cy="496" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="339" cy="491" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="345" y="491" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<circle cx="353" cy="589" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="358" cy="496" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="344" cy="491" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="350" y="491" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q3
 </text>
-<circle cx="298" cy="482" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="236" cy="473" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="242" y="473" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<circle cx="303" cy="482" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="244" cy="473" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="250" y="473" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#FBBF24" stroke-width="1" points="468,529 432,510 378,490 357,487 318,465 295,446 "/>
-<circle cx="468" cy="529" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="474" y="529" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#FBBF24" stroke-width="1" points="478,529 443,510 387,490 370,487 344,465 304,446 "/>
+<circle cx="478" cy="529" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="484" y="529" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q0
 </text>
-<circle cx="432" cy="510" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="378" cy="490" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="357" cy="487" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="363" y="487" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<circle cx="443" cy="510" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="387" cy="490" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="370" cy="487" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="376" y="487" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q3
 </text>
-<circle cx="318" cy="465" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="295" cy="446" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="301" y="446" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<circle cx="344" cy="465" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="304" cy="446" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="310" y="446" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q5
 </text>
 <text x="450" y="685" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
@@ -335,68 +335,68 @@ Low compressibility
 1.60x
 </text>
 <polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="70,986 830,986 "/>
-<polyline fill="none" opacity="1" stroke="#2563EB" stroke-width="1" points="456,878 446,877 366,846 343,844 308,857 203,800 "/>
-<circle cx="456" cy="878" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="462" y="878" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#2563EB" stroke-width="1" points="461,878 446,877 372,846 352,844 312,857 273,800 "/>
+<circle cx="461" cy="878" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="467" y="878" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q0
 </text>
 <circle cx="446" cy="877" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="366" cy="846" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="343" cy="844" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="349" y="844" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<circle cx="372" cy="846" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="352" cy="844" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="358" y="844" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q3
 </text>
-<circle cx="308" cy="857" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<circle cx="203" cy="800" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
-<text x="209" y="800" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
+<circle cx="312" cy="857" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="273" cy="800" r="3" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<text x="279" y="800" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#2563EB" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#F87171" stroke-width="1" points="624,911 585,881 546,872 546,865 540,842 527,830 "/>
-<circle cx="624" cy="911" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="630" y="911" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#F87171" stroke-width="1" points="627,911 586,881 548,872 548,865 542,842 529,830 "/>
+<circle cx="627" cy="911" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="633" y="911" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q0
 </text>
-<circle cx="585" cy="881" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="546" cy="872" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="546" cy="865" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="552" y="865" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<circle cx="586" cy="881" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="548" cy="872" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="548" cy="865" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="554" y="865" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q3
 </text>
-<circle cx="540" cy="842" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<circle cx="527" cy="830" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
-<text x="533" y="830" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
+<circle cx="542" cy="842" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="529" cy="830" r="3" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="535" y="830" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#F87171" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="1" points="362,925 346,907 325,846 312,843 271,827 184,807 "/>
-<circle cx="362" cy="925" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="368" y="925" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="1" points="374,925 357,907 331,846 316,843 273,827 190,807 "/>
+<circle cx="374" cy="925" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="380" y="925" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q0
 </text>
-<circle cx="346" cy="907" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="325" cy="846" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="312" cy="843" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="318" y="843" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<circle cx="357" cy="907" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="331" cy="846" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="316" cy="843" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="322" y="843" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q3
 </text>
-<circle cx="271" cy="827" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="184" cy="807" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="190" y="807" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
+<circle cx="273" cy="827" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="190" cy="807" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="196" y="807" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#4ADE80" font-weight="bold">
 q5
 </text>
-<polyline fill="none" opacity="1" stroke="#FBBF24" stroke-width="1" points="438,878 442,877 362,846 337,844 301,857 269,800 "/>
-<circle cx="438" cy="878" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="444" y="878" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<polyline fill="none" opacity="1" stroke="#FBBF24" stroke-width="1" points="450,878 450,877 376,846 351,844 325,857 279,800 "/>
+<circle cx="450" cy="878" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="456" y="878" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q0
 </text>
-<circle cx="442" cy="877" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="362" cy="846" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="337" cy="844" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="343" y="844" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<circle cx="450" cy="877" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="376" cy="846" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="351" cy="844" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="357" y="844" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q3
 </text>
-<circle cx="301" cy="857" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<circle cx="269" cy="800" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
-<text x="275" y="800" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
+<circle cx="325" cy="857" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<circle cx="279" cy="800" r="3" opacity="1" fill="#FBBF24" stroke="none" stroke-width="1"/>
+<text x="285" y="800" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="7.258064516129032" opacity="1" fill="#FBBF24" font-weight="bold">
 q5
 </text>
 <text x="450" y="1020" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
@@ -407,7 +407,7 @@ compression ratio
 </text>
 <rect x="30" y="1035" width="12" height="12" opacity="1" fill="#2563EB" stroke="none"/>
 <text x="48" y="1041" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
-Google Brotli C 1.1.0
+Google Brotli C 1.2.1
 </text>
 <rect x="293" y="1035" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
 <text x="311" y="1041" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
@@ -419,6 +419,6 @@ rust-brotli 8.0.4
 </text>
 <rect x="709" y="1035" width="12" height="12" opacity="1" fill="#FBBF24" stroke="none"/>
 <text x="727" y="1041" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
-mbrotli 0.5.19
+mbrotli 0.5.23
 </text>
 </svg>
