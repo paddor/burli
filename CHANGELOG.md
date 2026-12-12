@@ -6,6 +6,10 @@
   `decompress_into` decodes into an empty `Vec` in place. A kept
   decompressor decodes 256 B to 1 MiB streams 2% to 5% faster, and stored
   data 85% faster, which it used to decode into scratch and copy.
+- One-shot q3 encodes 2 to 16 KiB slices of Silesia files 46% to 72%
+  faster, with output up to 0.6% larger. q4 encodes 2 to 8 KiB slices 3%
+  to 14% faster, with output up to 0.2% larger. q2 encodes 4 to 16 KiB
+  slices 18% to 49% faster and stays faster than q3.
 
 ## [0.3.8] - 2026-10-28
 

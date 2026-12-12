@@ -1,4 +1,4 @@
-use alloc::vec;
+use alloc::vec::Vec;
 
 use burli_core::dictionary::{
     kBrotliDictionary, kBrotliDictionaryOffsetsByLength, kBrotliDictionarySizeBitsByLength,
@@ -7,7 +7,7 @@ use burli_core::dictionary::{
 
 use super::{
     INITIAL_LAST_DISTANCE, MIN_MATCH_BYTES, Token, compute_distance_code, has_distance_code,
-    match_len, read_u32_le, read_u64_le, score_distance, score_last_distance,
+    match_len, read_u32_le, read_u64_le, reset_table, score_distance, score_last_distance,
     simple_dictionary_match_len, static_dictionary_hash::kStaticDictionaryHash,
     token_supports_last_distance, tokens::Sink, tune,
 };
@@ -45,12 +45,16 @@ struct SearchParams {
 #[derive(Clone, Debug)]
 pub(super) struct Workspace {
     dist_cache: [usize; 4],
+    /// The hash table, kept so a reused encoder neither allocates nor faults
+    /// in fresh pages per call.
+    table: Vec<u32>,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
         Self {
             dist_cache: [INITIAL_LAST_DISTANCE, 11, 15, 16],
+            table: Vec::new(),
         }
     }
 }
@@ -70,6 +74,14 @@ pub(super) fn collect(
 ) {
     if input.len() <= tune::Q4_TINY_INPUT_MAX {
         collect_with_params::<12, 5, true>(
+            input,
+            input_base,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
+    } else if input.len() <= tune::Q4_SMALL_TABLE_MAX_INPUT {
+        collect_with_params::<{ tune::Q4_SMALL_TABLE_BITS }, 5, true>(
             input,
             input_base,
             max_backward_distance,
@@ -119,7 +131,7 @@ fn collect_with_params<
         return;
     }
 
-    let mut table = vec![0_u32; 1 << TABLE_BITS];
+    let table = reset_table(&mut workspace.table, 1 << TABLE_BITS, 0);
     let mut pos = 0_usize;
     let mut insert_start = 0_usize;
     let mut dist_cache = workspace.dist_cache;
@@ -131,7 +143,7 @@ fn collect_with_params<
         let max_len = pos_end - pos;
         let Some(mut found) = find_match::<TABLE_BITS, HASH_LEN, SKIP_DICT_AFTER_MATCH>(
             input,
-            &mut table,
+            table,
             pos,
             max_len,
             SearchParams {
@@ -146,7 +158,7 @@ fn collect_with_params<
             if pos > apply_sparse_search {
                 pos = skip_sparse::<TABLE_BITS, HASH_LEN>(
                     input,
-                    &mut table,
+                    table,
                     pos,
                     pos_end,
                     apply_sparse_search,
@@ -162,7 +174,7 @@ fn collect_with_params<
             let best_len_in = found.len.saturating_sub(1).min(lazy_max_len);
             if let Some(next) = find_match::<TABLE_BITS, HASH_LEN, SKIP_DICT_AFTER_MATCH>(
                 input,
-                &mut table,
+                table,
                 lazy_pos,
                 lazy_max_len,
                 SearchParams {
@@ -206,7 +218,7 @@ fn collect_with_params<
         }
         store_range::<TABLE_BITS, HASH_LEN>(
             input,
-            &mut table,
+            table,
             pos + 2,
             (pos + found.len).min(store_end),
         );

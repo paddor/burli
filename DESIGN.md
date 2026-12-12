@@ -212,6 +212,18 @@ from its counts, and the commands go out in one pass through a bit sink
 sized from those counts. q2 meta-blocks of up to 1024 commands use fixed
 command and distance codes instead.
 
+### Small Inputs
+
+q3 inputs of up to 16 KiB and q4 inputs of up to 8 KiB take hash tables sized
+for their positions: 2^13 and 2^14 `u32` entries. A one-shot call then
+neither zeroes nor faults in a table many times its input, and its workspace
+stays below glibc's 128 KiB mmap threshold, so each call does not map fresh
+pages. One-shot q2 inputs from 4 KiB up to 16 KiB take the q3 matcher without
+lazy matching and its small table. Above 8 KiB, the smaller q4 table lost
+ratio and gained no speed. q5 keeps its tables: an extra collector instance
+kept LLVM from inlining the q5 collectors of larger inputs, which then ran up
+to 5% slower.
+
 ### Low-Compressibility Literals
 
 Blocks that the low-compressibility sampler flags take literal-only

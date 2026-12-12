@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- q3 inputs of up to 16 KiB and q4 inputs of up to 8 KiB take hash tables
+  sized for their positions. One-shot q3 encodes 2 to 16 KiB slices of
+  Silesia files 46% to 72% faster, with output up to 0.6% larger. q4
+  encodes 2 KiB slices 14% faster and 8 KiB slices 3% faster, with output up
+  to 0.2% larger.
+- One-shot q2 inputs from 4 KiB take the q3 matcher without lazy matching,
+  as those from 8 KiB did. q2 encodes 4 to 16 KiB slices 18% to 49%
+  faster, and stays faster than q3. Output of 4 KiB slices is 3.2%
+  smaller, and of 8 to 16 KiB slices up to 0.5% larger.
+- The q0 encoder for inputs above 64 KiB and the q4 matcher keep their hash
+  tables in the workspace, so contexts and streams reuse them.
+
 ## [0.3.6] - 2026-10-28
 
 - Keep hash tables above 16 KiB in the workspace, which contexts and

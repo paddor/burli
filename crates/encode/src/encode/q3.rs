@@ -59,6 +59,13 @@ pub(super) fn collect(
 ) {
     if input.len() <= tune::Q3_TINY_INPUT_MAX {
         collect_with_stack_table_10::<4, 2>(input, max_backward_distance, workspace, sink);
+    } else if input.len() <= tune::Q3_SMALL_TABLE_MAX_INPUT {
+        collect_with_params::<{ tune::Q3_SMALL_TABLE_BITS }, 1, 2>(
+            input,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
     } else if input.len() <= tune::Q3_SMALL_MEDIUM_INPUT_MAX {
         collect_with_params::<15, 1, 2>(input, max_backward_distance, workspace, sink);
     } else {
@@ -74,6 +81,13 @@ pub(super) fn collect_fast_sweep(
 ) {
     if input.len() <= tune::Q3_TINY_INPUT_MAX {
         collect_with_stack_table_10::<4, 2>(input, max_backward_distance, workspace, sink);
+    } else if input.len() <= tune::Q3_SMALL_TABLE_MAX_INPUT {
+        collect_with_params::<{ tune::Q3_SMALL_TABLE_BITS }, 1, 1>(
+            input,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
     } else {
         collect_with_params::<15, 1, 1>(input, max_backward_distance, workspace, sink);
     }
@@ -87,6 +101,13 @@ pub(super) fn collect_fast_sweep_no_lazy(
 ) {
     if input.len() <= tune::Q3_TINY_INPUT_MAX {
         collect_with_stack_table_10::<4, 2>(input, max_backward_distance, workspace, sink);
+    } else if input.len() <= tune::Q3_SMALL_TABLE_MAX_INPUT {
+        collect_with_params::<{ tune::Q3_SMALL_TABLE_BITS }, 0, 1>(
+            input,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
     } else {
         collect_with_params::<15, 0, 1>(input, max_backward_distance, workspace, sink);
     }

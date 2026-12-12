@@ -24,7 +24,7 @@ pub(super) const Q1_LONG_BINARY_TAIL: usize = 5;
 /// far, as in Google's encoder.
 pub(super) const Q1_LONG_MAX_DISTANCE: usize = (1 << 18) - 16;
 pub(super) const Q2_STATIC_NO_DICTIONARY_MAX_INPUT: usize = 4 * 1024;
-pub(super) const Q2_MEDIUM_H3_MIN_INPUT: usize = 8 * 1024;
+pub(super) const Q2_MEDIUM_H3_MIN_INPUT: usize = 4 * 1024;
 pub(super) const Q2_MEDIUM_H3_MAX_INPUT: usize = 128 * 1024;
 pub(super) const Q2_FAST_H3_MAX_INPUT: usize = 16 * 1024;
 pub(super) const Q2_SWEEP1_H3_MAX_INPUT: usize = 128 * 1024;
@@ -91,6 +91,18 @@ pub(super) const Q2_TINY_PREFIX_MIN_INPUT: usize = 385;
 pub(super) const Q2_TINY_PREFIX_MAX_INPUT: usize = 1024;
 pub(super) const Q2_TINY_TABLE_MAX_INPUT: usize = 1024;
 pub(super) const Q2_SMALL_TABLE_MAX_INPUT: usize = 8 * 1024;
+
+/// Inputs above the tiny tiers and up to these sizes take smaller hash
+/// tables, sized for their positions. A one-shot call then neither zeroes
+/// nor faults in a table many times its input, and its workspace stays
+/// below glibc's 128 KiB mmap threshold. Above 8 KiB, q4 ran no faster
+/// with it and lost ratio. A q5 tier gained 15% at 2 KiB, but its extra
+/// collector instance kept LLVM from inlining the collectors of larger
+/// inputs, which then ran up to 5% slower.
+pub(super) const Q3_SMALL_TABLE_MAX_INPUT: usize = 16 * 1024;
+pub(super) const Q3_SMALL_TABLE_BITS: usize = 13;
+pub(super) const Q4_SMALL_TABLE_MAX_INPUT: usize = 8 * 1024;
+pub(super) const Q4_SMALL_TABLE_BITS: usize = 14;
 
 pub(super) const Q3_TINY_INPUT_MAX: usize = 1024;
 pub(super) const Q3_SMALL_MEDIUM_INPUT_MAX: usize = 320 * 1024;

@@ -45,6 +45,8 @@ const INITIAL_DISTANCE_RING: [usize; 4] = [INITIAL_LAST_DISTANCE, 11, 15, 16];
 pub(crate) struct Workspace {
     /// Hash table of the q0 one-pass encoder for pieces above 16 KiB.
     one_pass_table: Vec<u16>,
+    /// Hash table of the q0 encoder for inputs above 64 KiB.
+    long_table: Vec<u32>,
     q1: q1::Workspace,
     two_pass: two_pass::Commands,
     q2: q2::Workspace,
@@ -752,7 +754,12 @@ impl EncoderPlan {
             }
 
             if global_max_backward_distance >= one_pass::LONG_MAX_DISTANCE {
-                one_pass::write_long(writer, input, &mut workspace.distance_ring)?;
+                one_pass::write_long(
+                    writer,
+                    input,
+                    &mut workspace.long_table,
+                    &mut workspace.distance_ring,
+                )?;
             } else {
                 write_one_pass_meta_blocks(
                     writer,
