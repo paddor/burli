@@ -598,6 +598,17 @@ impl BitWriter {
         core::mem::take(&mut self.output)
     }
 
+    /// Moves the full bytes so far into `buffer`, which must be empty, as
+    /// [`take_full_bytes`](Self::take_full_bytes) does, and goes on writing
+    /// into the allocation of `buffer`. Two buffers taking turns let a
+    /// stream write its output without allocating for each part.
+    pub fn swap_full_bytes(&mut self, buffer: &mut Vec<u8>) {
+        debug_assert_eq!(buffer.as_slice(), []);
+        buffer.clear();
+        self.bit_len = usize::from(self.bit_count);
+        core::mem::swap(&mut self.output, buffer);
+    }
+
     pub fn into_bytes(mut self) -> Vec<u8> {
         if self.bit_count != 0 {
             self.output.push(self.bit_buffer as u8);

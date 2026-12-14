@@ -105,9 +105,7 @@ impl<W: Write> StreamEncoder<W> {
     ///
     /// Returns an error if writing to the wrapped writer fails. The encoder
     /// then keeps the unfinished stream and its writer, and a repeated call
-    /// resumes where the writer failed. Once the stream's last meta-block
-    /// is written, writes and flushes fail until then; before, they go on
-    /// into the unfinished stream.
+    /// resumes where the writer failed. Writes and flushes fail until then.
     pub fn reset(&mut self, inner: W) -> Result<W, CompressError> {
         self.end_stream()?;
         let finished = core::mem::replace(&mut self.inner, inner);
@@ -143,11 +141,13 @@ impl<W: Write> StreamEncoder<W> {
     fn end_stream(&mut self) -> Result<(), CompressError> {
         let failed = |_| CompressError::Format("failed to write compressed Brotli stream");
         if !self.ended {
-            self.write_buffered_block(true).map_err(failed)?;
+            // The last block and the end of the stream go out in one write.
+            self.encode_buffered_block(true).map_err(failed)?;
             crate::metablock::write_last_empty_meta_block(&mut self.writer)?;
+            self.writer.align_to_byte()?;
             self.ended = true;
         }
-        self.write_final_bytes().map_err(failed)
+        self.write_full_bytes().map_err(failed)
     }
 
     /// Return the wrapped writer without writing stream termination.
@@ -167,8 +167,9 @@ impl<W: Write> StreamEncoder<W> {
         &mut self.inner
     }
 
-    /// Encodes the buffered input. `ending` says the stream ends after it.
-    fn write_buffered_block(&mut self, ending: bool) -> io::Result<()> {
+    /// Encodes the buffered input into the bit writer. `ending` says the
+    /// stream ends after it.
+    fn encode_buffered_block(&mut self, ending: bool) -> io::Result<()> {
         if self.start == self.window.len() {
             return Ok(());
         }
@@ -196,7 +197,7 @@ impl<W: Write> StreamEncoder<W> {
         };
         result.map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         self.start = self.window.len();
-        self.write_full_bytes()
+        Ok(())
     }
 
     /// Drops encoded input from the front of the window once it holds
@@ -228,13 +229,9 @@ impl<W: Write> StreamEncoder<W> {
 
     fn write_full_bytes(&mut self) -> io::Result<()> {
         self.write_pending_output()?;
-        self.pending_output = self.writer.take_full_bytes();
-        self.write_pending_output()
-    }
-
-    fn write_final_bytes(&mut self) -> io::Result<()> {
-        self.write_pending_output()?;
-        self.writer.finish_into(&mut self.pending_output);
+        // The writer goes on in the emptied buffer, so the output of each
+        // block reuses one of two allocations.
+        self.writer.swap_full_bytes(&mut self.pending_output);
         self.write_pending_output()
     }
 
@@ -283,7 +280,8 @@ impl<W: Write> Write for StreamEncoder<W> {
         // therefore always leaves the caller's current slice unconsumed.
         self.write_full_bytes()?;
         if self.window.len() - self.start == self.block_size {
-            self.write_buffered_block(false)?;
+            self.encode_buffered_block(false)?;
+            self.write_full_bytes()?;
         }
         let count = buf
             .len()
@@ -306,14 +304,14 @@ impl<W: Write> Write for StreamEncoder<W> {
 
     fn flush(&mut self) -> io::Result<()> {
         self.check_not_ended()?;
-        self.write_full_bytes()?;
-        self.write_buffered_block(false)?;
+        self.encode_buffered_block(false)?;
         if !self.writer.written_bits().is_multiple_of(8) {
             // A metadata block aligns the stream without terminating it.
             crate::metablock::write_empty_metadata_meta_block(&mut self.writer)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            self.write_full_bytes()?;
         }
+        // The block and its alignment go out in one write.
+        self.write_full_bytes()?;
         self.inner.flush()
     }
 }
@@ -479,16 +477,13 @@ mod tests {
                     let mut stream = encoder(failing(fail_at), quality, block_bits);
                     stream.write_all(&input).unwrap();
                     assert!(stream.reset(failing(usize::MAX)).is_err(), "{label}");
-                    let open = fail_at == before_reset;
-                    assert_eq!(stream.write(b"more").is_ok(), open, "{label}");
-                    assert_eq!(stream.flush().is_ok(), open, "{label}");
+                    // The end of the stream is encoded before any of it is
+                    // written, so input after it would not decode.
+                    assert!(stream.write(b"more").is_err(), "{label}");
+                    assert!(stream.flush().is_err(), "{label}");
                     let finished = stream.reset(failing(usize::MAX)).unwrap();
-                    let mut whole = input.clone();
-                    if open {
-                        whole.extend_from_slice(b"more");
-                    }
                     let decoded = burli_decode::decompress(&finished.bytes).unwrap();
-                    assert!(decoded == whole, "{label}");
+                    assert!(decoded == input, "{label}");
                 }
             }
         }

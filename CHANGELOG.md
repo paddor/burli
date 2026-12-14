@@ -23,6 +23,10 @@
 - `StreamEncoder` writes and flushes fail after a failed `reset`, until a
   repeated `reset` goes through. They used to add input after the end of
   the stream.
+- `StreamEncoder` writes a flush or the end of a stream in one write to the
+  wrapped writer, and keeps two output buffers in turn. A second write of
+  1 to 3 bytes used to follow, so a `Vec` writer could end up with twice
+  the room it needs, and each block allocated a new buffer.
 - Benchmark streaming encoders with `burli_bench --stream`, written whole
   or flushed after each write of a given size. `stream.svg` charts them.
 
