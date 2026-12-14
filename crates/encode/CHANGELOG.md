@@ -13,6 +13,9 @@
   such as Silesia `ooffice` up to 1.5x slower at q5. The encoder keeps up
   to two windows of input, 8 MiB at the default window.
 - q0 `StreamEncoder` compresses. It stored its input before.
+- `StreamEncoder` writes and flushes fail after a failed `reset`, until a
+  repeated `reset` goes through. They used to add input after the end of
+  the stream.
 
 ## [0.3.7] - 2026-12-12
 

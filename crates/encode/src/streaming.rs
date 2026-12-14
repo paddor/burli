@@ -99,7 +99,9 @@ impl<W: Write> StreamEncoder<W> {
     ///
     /// Returns an error if writing to the wrapped writer fails. The encoder
     /// then keeps the unfinished stream and its writer, and a repeated call
-    /// resumes where the writer failed.
+    /// resumes where the writer failed. Once the stream's last meta-block
+    /// is written, writes and flushes fail until then; before, they go on
+    /// into the unfinished stream.
     pub fn reset(&mut self, inner: W) -> Result<W, CompressError> {
         self.end_stream()?;
         let finished = core::mem::replace(&mut self.inner, inner);
@@ -230,6 +232,17 @@ impl<W: Write> StreamEncoder<W> {
         self.write_pending_output()
     }
 
+    /// Fails once the stream's last meta-block is written, after a failed
+    /// [`reset`](Self::reset): input after it would not decode.
+    fn check_not_ended(&self) -> io::Result<()> {
+        if self.ended {
+            return Err(io::Error::other(
+                "Brotli stream ended by a failed reset; repeat the reset",
+            ));
+        }
+        Ok(())
+    }
+
     fn write_pending_output(&mut self) -> io::Result<()> {
         while self.pending_pos < self.pending_output.len() {
             match self.inner.write(&self.pending_output[self.pending_pos..]) {
@@ -259,6 +272,7 @@ impl<W: Write> Write for StreamEncoder<W> {
         if buf.is_empty() {
             return Ok(0);
         }
+        self.check_not_ended()?;
         // Complete earlier writes before accepting any new input. An error
         // therefore always leaves the caller's current slice unconsumed.
         self.write_full_bytes()?;
@@ -285,6 +299,7 @@ impl<W: Write> Write for StreamEncoder<W> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        self.check_not_ended()?;
         self.write_full_bytes()?;
         self.write_buffered_block(false)?;
         if !self.writer.written_bits().is_multiple_of(8) {
@@ -417,6 +432,40 @@ mod tests {
 
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
+        }
+    }
+
+    #[test]
+    fn writes_after_a_failed_reset() {
+        let failing = |fail_at| FailOnce {
+            bytes: Vec::new(),
+            fail_at,
+            failed: false,
+        };
+        for quality in 0..=5 {
+            for input in [b"one block ".repeat(100), b"two blocks ".repeat(8000)] {
+                let mut probe = StreamEncoder::new(Vec::new(), quality).unwrap();
+                probe.write_all(&input).unwrap();
+                let before_reset = probe.get_ref().len();
+                let expected = probe.finish().unwrap();
+                // Fail in the last block with data, then in the stream end.
+                for fail_at in [before_reset, expected.len() - 1] {
+                    let label = format!("q{quality}, {} bytes, fail at {fail_at}", input.len());
+                    let mut encoder = StreamEncoder::new(failing(fail_at), quality).unwrap();
+                    encoder.write_all(&input).unwrap();
+                    assert!(encoder.reset(failing(usize::MAX)).is_err(), "{label}");
+                    let open = fail_at == before_reset;
+                    assert_eq!(encoder.write(b"more").is_ok(), open, "{label}");
+                    assert_eq!(encoder.flush().is_ok(), open, "{label}");
+                    let finished = encoder.reset(failing(usize::MAX)).unwrap();
+                    let mut whole = input.clone();
+                    if open {
+                        whole.extend_from_slice(b"more");
+                    }
+                    let decoded = burli_decode::decompress(&finished.bytes).unwrap();
+                    assert!(decoded == whole, "{label}");
+                }
+            }
         }
     }
 
