@@ -13,6 +13,8 @@
   such as Silesia `ooffice` up to 1.5x slower at q5. The encoder keeps up
   to two windows of input, 8 MiB at the default window.
 - q0 `StreamEncoder` compresses. It stored its input before.
+- Benchmark streaming encoders with `burli_bench --stream`, written whole
+  or flushed after each write of a given size. `stream.svg` charts them.
 
 ## [0.3.9] - 2026-12-12
 

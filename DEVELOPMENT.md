@@ -294,6 +294,8 @@ cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- \
   --impl burli --qualities 0,1,2,3,4,5 --chart-small-only
 cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- \
   --corpus silesia --impl burli --qualities 0,1,2,3,4,5
+cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- \
+  --impl burli --qualities 0,1,2,3,4,5 --stream whole,16k
 ```
 
 Re-run external baselines only when asked or when corpus or bench harness
@@ -306,6 +308,8 @@ cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- \
   --impl all --qualities 0,1,2,3,4,5 --chart-small-only
 cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- \
   --corpus silesia --impl all --qualities 0,1,2,3,4,5
+cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- \
+  --impl all --qualities 0,1,2,3,4,5 --stream whole,16k
 ```
 
 The harness lazily downloads pinned corpus files into `bench/corpus/`.
@@ -326,6 +330,13 @@ each timed pass walks all of them. Repeating one slice lets the branch
 predictor learn it and distorts results. Sizes and times in small rows are
 totals per pass.
 
+`--stream LIST` encodes through each codec's streaming encoder instead of its
+one-shot call. `whole` writes each input in one call, then ends the stream. A
+size such as `16k` writes that many bytes at a time and flushes after each
+write, as a server that sends a body while it is produced. Decode times are
+for the streamed output. Stream rows append under `stream/` in the cache dir,
+apart from the one-shot rows. Only `stream.svg` reads them.
+
 Default implementation set:
 
 - `burli`
@@ -345,10 +356,12 @@ No CLI baseline.
 cargo run --manifest-path bench/Cargo.toml --bin burli_charts --release -- all
 cargo run --manifest-path bench/Cargo.toml --bin burli_charts --release -- \
   scatter-silesia
+cargo run --manifest-path bench/Cargo.toml --bin burli_charts --release -- stream
 ```
 
 `all` renders the web charts and both small-input charts. `scatter-silesia`
-is separate. With no output dir, charts go under `doc/charts/<arch>/`.
+and `stream` are separate. With no output dir, charts go under
+`doc/charts/<arch>/`.
 
 Generated chart set:
 
@@ -359,6 +372,7 @@ Generated chart set:
 - `small_encode.svg`
 - `small_decode.svg`
 - `scatter_silesia.svg`
+- `stream.svg`
 
 `small_decode.svg` draws every decoder on the same Google Brotli C stream at
 quality 5 (thick) and on its own quality 5 output (thin, from the small encode
@@ -369,6 +383,10 @@ cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- \
   --impl google-brotli-burli,google-brotli-rust-brotli,google-brotli-mbrotli \
   --qualities 5 --chart-small-only
 ```
+
+`stream.svg` plots the web corpus through each codec's streaming encoder,
+written whole and in 16 KiB writes with a flush after each. Both panels
+share one ratio scale.
 
 Review SVG diffs before committing. Only commit chart files that were
 intentionally refreshed.

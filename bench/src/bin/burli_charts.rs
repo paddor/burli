@@ -110,6 +110,12 @@ const SILESIA_GROUPS: &[(&str, &[&str])] = &[
 ];
 const SILESIA_BASELINE_CODECS: &[&str] = &["google-brotli", "rust-brotli", "mbrotli"];
 
+// `burli_bench --stream` mode labels and the panel title of each.
+const STREAM_MODES: &[(&str, &str)] = &[
+    ("whole", "Whole input in one write"),
+    ("flush-16k", "16 KiB writes, flush after each"),
+];
+
 const SMALL_PREFIXES: &[&str] = &[
     "silesia-dickens",
     "silesia-nci",
@@ -161,6 +167,7 @@ struct BenchRow {
     compress_ns: f64,
     decompress_ns: f64,
     is_small: bool,
+    stream: Option<String>,
     timestamp_secs: u64,
 }
 
@@ -195,6 +202,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             ChartKind::All => unreachable!(),
             ChartKind::Scatter => draw_scatter(&cfg, &out_dir)?,
             ChartKind::ScatterSilesia => draw_scatter_silesia(&cfg, &out_dir)?,
+            ChartKind::Stream => draw_stream(&cfg, &out_dir)?,
             ChartKind::Summary => draw_summary(&cfg, &out_dir)?,
             ChartKind::Pipeline => draw_pipeline(&cfg, &out_dir)?,
             ChartKind::Matrix => draw_matrix(&cfg, &out_dir)?,
@@ -211,6 +219,7 @@ enum ChartKind {
     All,
     Scatter,
     ScatterSilesia,
+    Stream,
     Summary,
     Pipeline,
     Matrix,
@@ -247,7 +256,7 @@ impl Args {
 
 fn print_help() {
     println!(
-        "Usage: burli_charts [all|scatter|scatter-silesia|summary|pipeline|matrix|small-encode|small-decode] [OUT_DIR]"
+        "Usage: burli_charts [all|scatter|scatter-silesia|stream|summary|pipeline|matrix|small-encode|small-decode] [OUT_DIR]"
     );
 }
 
@@ -256,6 +265,7 @@ fn parse_chart_kind(s: &str) -> Option<ChartKind> {
         "all" => Some(ChartKind::All),
         "scatter" => Some(ChartKind::Scatter),
         "scatter-silesia" | "scatter_silesia" => Some(ChartKind::ScatterSilesia),
+        "stream" => Some(ChartKind::Stream),
         "summary" => Some(ChartKind::Summary),
         "pipeline" => Some(ChartKind::Pipeline),
         "matrix" => Some(ChartKind::Matrix),
@@ -491,6 +501,39 @@ fn load_all_data(
             let mut latest = BTreeMap::new();
             for row in rows {
                 insert_latest(&mut latest, (row.input.clone(), row.quality), row);
+            }
+            (codec, latest.into_values().collect())
+        })
+        .collect()
+}
+
+// Stream rows live apart from one-shot rows, under `stream/` in the cache dir.
+fn load_stream_data(
+    cfg: &Config,
+    codecs: &[&str],
+    mode: &str,
+    filter: &[&str],
+) -> BTreeMap<String, Vec<BenchRow>> {
+    let base = cache_dir(cfg).join("stream");
+    let allowed: BTreeSet<&str> = filter.iter().copied().collect();
+    let mut out = BTreeMap::new();
+    for &codec in codecs {
+        load_rows_from_path(
+            &base.join(codec_file(codec)),
+            codec,
+            None,
+            Some(false),
+            Some(&allowed),
+            &mut out,
+        );
+    }
+    out.into_iter()
+        .map(|(codec, rows)| {
+            let mut latest = BTreeMap::new();
+            for row in rows {
+                if row.stream.as_deref() == Some(mode) {
+                    insert_latest(&mut latest, (row.input.clone(), row.quality), row);
+                }
             }
             (codec, latest.into_values().collect())
         })
@@ -1287,7 +1330,17 @@ fn draw_scatter(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
         let p_bot = p_top + panel_h;
         let (y_lo, y_hi) = scatter_y_range(&points, group);
         draw_scatter_panel(
-            &area, cfg, &points, group, x_left, x_right, p_top, p_bot, y_lo, y_hi,
+            &area,
+            cfg,
+            &points,
+            group,
+            (SCATTER_LOG_X_MIN, SCATTER_LOG_X_MAX),
+            x_left,
+            x_right,
+            p_top,
+            p_bot,
+            y_lo,
+            y_hi,
         )?;
     }
     vtext(
@@ -1366,7 +1419,17 @@ fn draw_scatter_silesia(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Erro
         let y_lo = auto_lo.min(base_lo);
         let y_hi = auto_hi.max(base_hi);
         draw_scatter_panel(
-            &area, cfg, &points, group, x_left, x_right, p_top, p_bot, y_lo, y_hi,
+            &area,
+            cfg,
+            &points,
+            group,
+            (SCATTER_LOG_X_MIN, SCATTER_LOG_X_MAX),
+            x_left,
+            x_right,
+            p_top,
+            p_bot,
+            y_lo,
+            y_hi,
         )?;
     }
     vtext(
@@ -1387,6 +1450,121 @@ fn draw_scatter_silesia(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Erro
             .collect::<Vec<_>>(),
         width as f64 / 2.0,
         top + panel_h * 3.0 + gap * 2.0 + 55.0,
+        width as f64 - 60.0,
+        3,
+    )?;
+    area.present()?;
+    drop(area);
+    finish_svg(&path, width, height)?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+fn draw_stream(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
+    let main_inputs = input_names(MAIN_CORPUS);
+    let mut points = BTreeMap::new();
+    let mut present = BTreeSet::new();
+    for &(mode, title) in STREAM_MODES {
+        let data = load_stream_data(cfg, &cfg.scatter_codecs, mode, MAIN_CORPUS);
+        if data.values().all(Vec::is_empty) {
+            return Err(format!(
+                "stream: no {mode} rows under stream/ in the cache. Run `cargo run --manifest-path bench/Cargo.toml --example burli_bench --release -- --impl all --qualities 0,1,2,3,4,5 --stream whole,16k`."
+            )
+            .into());
+        }
+        require_named_quality_rows(
+            &data,
+            &cfg.scatter_codecs,
+            &main_inputs,
+            SCATTER_QUALITIES,
+            &format!("stream {mode}"),
+        )?;
+        present.extend(
+            data.iter()
+                .filter(|(_, rows)| !rows.is_empty())
+                .map(|(codec, _)| codec.clone()),
+        );
+        points.extend(compute_scatter_points(
+            &data,
+            &cfg.scatter_codecs,
+            &[(title, MAIN_CORPUS)],
+        ));
+    }
+
+    // One ratio scale for all panels, so the cost of flushing shows as a drop.
+    let (y_lo, y_hi) = STREAM_MODES
+        .iter()
+        .map(|(_, title)| scatter_y_range(&points, title))
+        .fold((f64::INFINITY, 0.0_f64), |(lo, hi), (l, h)| {
+            (lo.min(l), hi.max(h))
+        });
+
+    // Stream encoders run slower than one-shot ones. Fit the speed axis to
+    // the points, in half decades, instead of the fixed scatter range.
+    let (x_min, x_max) = points
+        .values()
+        .fold((f64::INFINITY, 0.0_f64), |(lo, hi), &(x, _)| {
+            (lo.min(x), hi.max(x))
+        });
+    let x_log = (
+        ((x_min / 1.25).log10() * 2.0).floor() / 2.0,
+        ((x_max * 1.25).log10() * 2.0).ceil() / 2.0,
+    );
+
+    let width = 850;
+    let top = if cfg.hw_label.is_some() { 66.0 } else { 48.0 };
+    let panel_h = 250.0;
+    let gap = 85.0;
+    let bottom = 120.0;
+    let panels = STREAM_MODES.len() as f64;
+    let plot_bot = top + panel_h * panels + gap * (panels - 1.0);
+    let height = (plot_bot + bottom) as u32;
+    let path = output_path(out_dir, "stream.svg");
+    let area = root(&path, width, height)?;
+    chart_header(
+        &area,
+        width,
+        "14-file web corpus: Stream Encode Speed vs Compression Ratio, q0..q5",
+        cfg.hw_label.as_deref(),
+        18,
+    )?;
+
+    let x_left = 70.0;
+    let x_right = 830.0;
+    for (i, (_, title)) in STREAM_MODES.iter().enumerate() {
+        let p_top = top + i as f64 * (panel_h + gap);
+        draw_scatter_panel(
+            &area,
+            cfg,
+            &points,
+            title,
+            x_log,
+            x_left,
+            x_right,
+            p_top,
+            p_top + panel_h,
+            y_lo,
+            y_hi,
+        )?;
+    }
+    vtext(
+        &area,
+        "compression ratio",
+        16,
+        px((top + plot_bot) / 2.0),
+        11,
+        TEXT,
+    )?;
+    draw_marker_legend(
+        &area,
+        cfg,
+        &cfg.scatter_codecs
+            .iter()
+            .copied()
+            .filter(|c| present.contains(*c))
+            .collect::<Vec<_>>(),
+        width as f64 / 2.0,
+        plot_bot + 55.0,
         width as f64 - 60.0,
         3,
     )?;
@@ -1462,6 +1640,7 @@ fn draw_scatter_panel(
     cfg: &Config,
     points: &BTreeMap<(String, u8, String), (f64, f64)>,
     group: &str,
+    (x_log_min, x_log_max): (f64, f64),
     x_left: f64,
     x_right: f64,
     p_top: f64,
@@ -1481,16 +1660,14 @@ fn draw_scatter_panel(
         true,
     )?;
     let map_x = |mbs: f64| {
-        x_left
-            + (mbs.max(0.01).log10() - SCATTER_LOG_X_MIN) / (SCATTER_LOG_X_MAX - SCATTER_LOG_X_MIN)
-                * (x_right - x_left)
+        x_left + (mbs.max(0.01).log10() - x_log_min) / (x_log_max - x_log_min) * (x_right - x_left)
     };
     let clip_x = |x: f64| x.clamp(x_left, x_right);
     let map_y = |r: f64| p_bot - (r - y_lo) / (y_hi - y_lo) * (p_bot - p_top);
 
     for &tick in SCATTER_X_TICKS {
         let x = map_x(tick);
-        if x_left < x && x <= x_right {
+        if x_left - 0.5 <= x && x <= x_right + 0.5 {
             line(area, x, p_top, x, p_bot, GRID, 1)?;
             text(
                 area,
