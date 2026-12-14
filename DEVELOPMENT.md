@@ -108,7 +108,12 @@ cargo fuzz run burli-decode
 cargo fuzz run burli-decode-reuse
 cargo fuzz run burli-roundtrip
 cargo fuzz run burli-push
+cargo fuzz run burli-stream
 ```
+
+`burli-stream` drives `StreamEncoder` with options, writes, flushes, and
+resets from the input, and checks after each flush that the stream so far
+decodes to the input so far.
 
 The code has no `unsafe`, so targets can build with `--sanitizer none`.
 `scripts/overnight_fuzz.sh` does that by default.

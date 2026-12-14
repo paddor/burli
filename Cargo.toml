@@ -67,6 +67,10 @@ path = "tests/push.rs"
 name = "burli-roundtrip"
 path = "tests/roundtrip.rs"
 
+[[test]]
+name = "burli-stream-edges"
+path = "tests/stream_edges.rs"
+
 [[example]]
 name = "many_messages"
 required-features = ["std"]
