@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- `StreamEncoder` blocks copy from the input before them, up to the window
+  size back, as one-shot meta-blocks do. Each block used to start with empty
+  match tables. On web assets, JSON API responses, and Silesia files of
+  87 KB to 10 MB, streams written whole come out up to 52% smaller at q1 to
+  q5, and streams flushed every 16 KiB up to 73% smaller. At q3,
+  `citm-catalog.json` takes 14.9 KB written whole (30.8 KB before, 14.4 KB
+  one-shot) and 17.4 KB flushed every 16 KiB (61.8 KB before). JSON streams
+  encode up to 2.3x faster, as their copies run longer, and binary ones
+  such as Silesia `ooffice` up to 1.5x slower at q5. The encoder keeps up
+  to two windows of input, 8 MiB at the default window.
+- q0 `StreamEncoder` compresses. It stored its input before.
+
 ## [0.3.7] - 2026-12-12
 
 - Add `MAX_QUALITY`, the highest quality the encoder implements.

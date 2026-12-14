@@ -112,6 +112,9 @@ struct Command {
 pub(super) struct Writer<'a> {
     output: &'a mut BitWriter,
     input: &'a [u8],
+    /// Where the bytes the tokens cover start in `input`. Copies may reach
+    /// back before it.
+    start: usize,
     input_base: usize,
     max_backward_distance: usize,
     symbol_limit: usize,
@@ -136,27 +139,31 @@ pub(super) struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    /// A writer for the tokens of `input`, which starts `input_base` bytes
-    /// into the stream. Meta-blocks end once they hold `symbol_limit`
-    /// symbols, and those of at most `max_static_commands` commands get the
-    /// static command and distance codes.
+    /// A writer for the tokens of `input[start..]`, whose copies may reach
+    /// back into `input[..start]`. `input` starts `input_base` bytes into
+    /// the stream. Meta-blocks end once they hold `symbol_limit` symbols,
+    /// and those of at most `max_static_commands` commands get the static
+    /// command and distance codes.
     pub(super) fn new(
         writer: &'a mut BitWriter,
         input: &'a [u8],
+        start: usize,
         input_base: usize,
         max_backward_distance: usize,
         symbol_limit: usize,
         max_static_commands: usize,
     ) -> Self {
         debug_assert!(u32::try_from(input.len()).is_ok());
+        debug_assert!(start <= input.len());
         Self {
             output: writer,
             input,
+            start,
             input_base,
             max_backward_distance,
             symbol_limit,
             max_static_commands,
-            commands: Vec::with_capacity(symbol_limit.min(input.len() / 4 + 1)),
+            commands: Vec::with_capacity(symbol_limit.min((input.len() - start) / 4 + 1)),
             literal_counts: [0; LITERAL_ALPHABET_SIZE],
             command_counts: [0; COMMAND_ALPHABET_SIZE],
             distance_counts: [0; DISTANCE_ALPHABET_SIZE],
@@ -176,7 +183,7 @@ impl<'a> Writer<'a> {
     pub(super) fn finish(mut self, ring: &mut DistanceRing) -> Result<bool, CompressError> {
         if !self.has_copy {
             // Only the last token can lack a copy, so nothing went out yet.
-            write_compressed_literal_meta_block(self.output, self.input)?;
+            write_compressed_literal_meta_block(self.output, &self.input[self.start..])?;
             return Ok(false);
         }
         self.flush();
@@ -213,7 +220,7 @@ impl<'a> Writer<'a> {
         let (literals, commands, distances) = if self.commands.len() <= self.max_static_commands {
             let literals = write_static_literal_code(
                 writer,
-                self.input,
+                &self.input[self.start..],
                 self.block_len,
                 &self.literal_counts,
             )?;
@@ -385,7 +392,7 @@ pub(super) fn write(
     symbol_limit: usize,
     max_static_commands: usize,
 ) -> Result<(), CompressError> {
-    let mut sink = Writer::new(writer, input, 0, 0, symbol_limit, max_static_commands);
+    let mut sink = Writer::new(writer, input, 0, 0, 0, symbol_limit, max_static_commands);
     for &token in tokens {
         sink.push(token);
     }
@@ -542,6 +549,7 @@ mod tests {
         let mut sink = Writer::new(
             &mut writer,
             input,
+            0,
             input_base,
             max_backward_distance,
             600,

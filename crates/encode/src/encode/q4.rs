@@ -81,6 +81,8 @@ pub(super) fn collect(
     if input.len() <= tune::Q4_TINY_INPUT_MAX {
         collect_with_params::<12, 5, true>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
@@ -89,6 +91,8 @@ pub(super) fn collect(
     } else if input.len() <= tune::Q4_SMALL_TABLE_MAX_INPUT {
         collect_with_params::<{ tune::Q4_SMALL_TABLE_BITS }, 5, true>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
@@ -97,6 +101,8 @@ pub(super) fn collect(
     } else if input.len() <= tune::Q4_SMALL_MEDIUM_INPUT_MAX {
         collect_with_params::<16, 5, true>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
@@ -105,6 +111,8 @@ pub(super) fn collect(
     } else if input.len() >= tune::Q4_LARGE_INPUT_MIN {
         collect_with_params::<20, 7, true>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
@@ -113,11 +121,66 @@ pub(super) fn collect(
     } else {
         collect_with_params::<17, 5, false>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
             sink,
         );
+    }
+}
+
+/// Collects `input[start..]` as [`collect`] does for inputs of a few
+/// hundred KiB, and as for large inputs once the stream before the block
+/// holds [`tune::Q4_LARGE_INPUT_MIN`] bytes. Copies may reach back into
+/// `input[..start]`, which starts `input_base` bytes into the stream.
+/// The table carries the positions of the calls before, unless `reset`
+/// or its size changes, so the stream encoder calls this for each block
+/// of its window.
+#[cfg(feature = "std")]
+pub(super) fn collect_history(
+    input: &[u8],
+    start: usize,
+    reset: bool,
+    input_base: usize,
+    max_backward_distance: usize,
+    workspace: &mut Workspace,
+    sink: &mut impl Sink,
+) {
+    if input_base + start >= tune::Q4_LARGE_INPUT_MIN {
+        collect_with_params::<20, 7, true>(
+            input,
+            start,
+            reset,
+            input_base,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
+    } else {
+        collect_with_params::<17, 5, false>(
+            input,
+            start,
+            reset,
+            input_base,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
+    }
+}
+
+#[cfg(feature = "std")]
+impl Workspace {
+    /// Moves the positions in the table `shift` bytes toward the start,
+    /// as the stream encoder drops that many bytes of its window. Entries
+    /// of dropped positions go empty.
+    pub(super) fn rebase(&mut self, shift: u32) {
+        // Entries hold the position plus 1, and 0 when empty.
+        for entry in &mut self.table {
+            *entry = entry.saturating_sub(shift);
+        }
     }
 }
 
@@ -127,23 +190,34 @@ fn collect_with_params<
     const SKIP_DICT_AFTER_MATCH: bool,
 >(
     input: &[u8],
+    start: usize,
+    reset: bool,
     input_base: usize,
     max_backward_distance: usize,
     workspace: &mut Workspace,
     sink: &mut impl Sink,
 ) {
-    if input.len() < HASH_TYPE_LEN {
-        sink.push_tail(0, input.len());
+    if input.len() - start < HASH_TYPE_LEN {
+        if reset {
+            // The table goes unused, but must not carry stale positions into
+            // the next call: a size mismatch resets it there.
+            workspace.table.clear();
+        }
+        sink.push_tail(start, input.len());
         return;
     }
 
-    let table = reset_table(&mut workspace.table, 1 << TABLE_BITS, 0);
-    let mut pos = 0_usize;
-    let mut insert_start = 0_usize;
+    let table = if reset || workspace.table.len() != 1 << TABLE_BITS {
+        reset_table(&mut workspace.table, 1 << TABLE_BITS, 0)
+    } else {
+        workspace.table.as_mut_slice()
+    };
+    let mut pos = start;
+    let mut insert_start = start;
     let mut dist_cache = workspace.dist_cache;
     let pos_end = input.len();
     let store_end = input.len().saturating_sub(STORE_LOOKAHEAD - 1);
-    let mut apply_sparse_search = SPARSE_SEARCH_WINDOW;
+    let mut apply_sparse_search = start + SPARSE_SEARCH_WINDOW;
 
     while pos + HASH_TYPE_LEN < pos_end {
         let max_len = pos_end - pos;

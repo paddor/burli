@@ -282,13 +282,17 @@ pub(super) fn write_literals(sink: &mut BitSink<'_>, codes: &LiteralCodes, liter
     }
 }
 
-/// Collects the commands of long `input` into `sink` as tokens, with a hash
-/// table of `TABLE_SIZE` positions and matches of at least `MIN_MATCH`
-/// bytes. After a copy, its last `TAIL` positions go into the table.
-/// Copies reach back at most `max_distance`. The first copy can reuse
-/// `last_distance`, the decoder's last distance.
+/// Collects the commands of long `input[start..]` into `sink` as tokens,
+/// with a hash table of `TABLE_SIZE` positions and matches of at least
+/// `MIN_MATCH` bytes. After a copy, its last `TAIL` positions go into the
+/// table. Copies reach back at most `max_distance`, also into
+/// `input[..start]`. The table carries the positions of the calls before
+/// unless `reset`. The first copy can reuse `last_distance`, the
+/// decoder's last distance.
 pub(super) fn collect_long<const TABLE_SIZE: usize, const MIN_MATCH: usize, const TAIL: usize>(
     input: &[u8],
+    start: usize,
+    reset: bool,
     max_distance: usize,
     last_distance: usize,
     table: &mut Vec<u32>,
@@ -298,17 +302,25 @@ pub(super) fn collect_long<const TABLE_SIZE: usize, const MIN_MATCH: usize, cons
     const { assert!(TAIL <= MIN_MATCH + 1) };
     debug_assert_ne!(last_distance, 0);
     let len = input.len();
-    if len <= LONG_INPUT_MARGIN + 1 {
-        sink.push_tail(0, len);
+    if len - start <= LONG_INPUT_MARGIN + 1 {
+        if reset {
+            // The table goes unused, but must not carry stale positions into
+            // the next call: a size mismatch resets it there.
+            table.clear();
+        }
+        sink.push_tail(start, len);
         return;
     }
-    table.clear();
-    table.resize(TABLE_SIZE, 0);
+    // Entries hold earlier positions, or 0.
+    if reset || table.len() != TABLE_SIZE {
+        table.clear();
+        table.resize(TABLE_SIZE, 0);
+    }
     let table: &mut [u32; TABLE_SIZE] = table.as_mut_slice().try_into().unwrap();
     let ip_limit = len - LONG_INPUT_MARGIN;
     let mut last_distance = last_distance;
-    let mut next_emit = 0;
-    let mut ip = 1;
+    let mut next_emit = start;
+    let mut ip = start.max(1);
 
     'scan: while let Some((found_ip, mut candidate)) = find_long_match::<TABLE_SIZE, MIN_MATCH>(
         input,
@@ -476,10 +488,26 @@ mod tests {
         for input in [&text[..], &binary[..], &far[..], &text[..20], &text[..9]] {
             for max_distance in [100, 1 << 18] {
                 let mut tokens = Vec::new();
-                collect_long::<{ 1 << 16 }, 6, 4>(input, max_distance, 4, &mut table, &mut tokens);
+                collect_long::<{ 1 << 16 }, 6, 4>(
+                    input,
+                    0,
+                    true,
+                    max_distance,
+                    4,
+                    &mut table,
+                    &mut tokens,
+                );
                 check_tokens(input, &tokens, 6, max_distance, 4);
                 let mut tokens = Vec::new();
-                collect_long::<{ 1 << 15 }, 5, 5>(input, max_distance, 62, &mut table, &mut tokens);
+                collect_long::<{ 1 << 15 }, 5, 5>(
+                    input,
+                    0,
+                    true,
+                    max_distance,
+                    62,
+                    &mut table,
+                    &mut tokens,
+                );
                 check_tokens(input, &tokens, 5, max_distance, 62);
             }
         }
@@ -492,7 +520,7 @@ mod tests {
         // The decoder's last distance, 4, repeats right away.
         let input = b"abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd";
         let mut tokens = Vec::new();
-        collect_long::<{ 1 << 15 }, 5, 5>(input, 1 << 18, 4, &mut Vec::new(), &mut tokens);
+        collect_long::<{ 1 << 15 }, 5, 5>(input, 0, true, 1 << 18, 4, &mut Vec::new(), &mut tokens);
         assert_eq!(tokens[0].distance, 4);
         assert!(tokens[0].use_last_distance);
     }

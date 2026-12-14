@@ -119,6 +119,50 @@ pub(super) fn collect_fast_sweep_no_lazy(
     }
 }
 
+/// Table bits of [`collect_history`], as [`collect`] takes for long inputs.
+#[cfg(feature = "std")]
+const HISTORY_TABLE_BITS: usize = 16;
+
+/// Collects `input[start..]` with copies that may reach back into
+/// `input[..start]`. The table carries the positions of the calls before,
+/// unless `reset`, so the stream encoder calls this for each block of its
+/// window.
+#[cfg(feature = "std")]
+pub(super) fn collect_history(
+    input: &[u8],
+    start: usize,
+    reset: bool,
+    max_backward_distance: usize,
+    workspace: &mut Workspace,
+    sink: &mut impl Sink,
+) {
+    let Workspace { dist_cache, table } = workspace;
+    if reset || table.len() != 1 << HISTORY_TABLE_BITS {
+        reset_table(table, 1 << HISTORY_TABLE_BITS, 0);
+    }
+    collect_with_table::<HISTORY_TABLE_BITS, 4, 2>(
+        input,
+        start,
+        max_backward_distance,
+        dist_cache,
+        table,
+        sink,
+    );
+}
+
+#[cfg(feature = "std")]
+impl Workspace {
+    /// Moves the positions in the table `shift` bytes toward the start,
+    /// as the stream encoder drops that many bytes of its window. Entries
+    /// of dropped positions go empty.
+    pub(super) fn rebase(&mut self, shift: u32) {
+        // Entries hold the position plus 1, and 0 when empty.
+        for entry in &mut self.table {
+            *entry = entry.saturating_sub(shift);
+        }
+    }
+}
+
 fn collect_with_params<
     const TABLE_BITS: usize,
     const MAX_LAZY_MATCHES: usize,
@@ -132,6 +176,7 @@ fn collect_with_params<
     let Workspace { dist_cache, table } = workspace;
     collect_with_table::<TABLE_BITS, MAX_LAZY_MATCHES, BUCKET_SWEEP>(
         input,
+        0,
         max_backward_distance,
         dist_cache,
         reset_table(table, 1 << TABLE_BITS, 0),
@@ -149,6 +194,7 @@ fn collect_with_stack_table_10<const MAX_LAZY_MATCHES: usize, const BUCKET_SWEEP
     let mut table = [0_u32; 1 << 10];
     collect_with_table::<10, MAX_LAZY_MATCHES, BUCKET_SWEEP>(
         input,
+        0,
         max_backward_distance,
         &mut workspace.dist_cache,
         &mut table,
@@ -163,6 +209,7 @@ fn collect_with_table<
     const BUCKET_SWEEP: usize,
 >(
     input: &[u8],
+    start: usize,
     max_backward_distance: usize,
     saved_dist_cache: &mut [usize; 4],
     table: &mut [u32],
@@ -171,17 +218,17 @@ fn collect_with_table<
     debug_assert_eq!(table.len(), 1_usize << TABLE_BITS);
     // A constant length lets keys index the table without bounds checks.
     let table = &mut table[..1 << TABLE_BITS];
-    if input.len() < HASH_TYPE_LEN {
-        sink.push_tail(0, input.len());
+    if input.len() - start < HASH_TYPE_LEN {
+        sink.push_tail(start, input.len());
         return;
     }
 
-    let mut pos = 0_usize;
-    let mut insert_start = 0_usize;
+    let mut pos = start;
+    let mut insert_start = start;
     let mut dist_cache = *saved_dist_cache;
     let pos_end = input.len();
     let store_end = input.len().saturating_sub(STORE_LOOKAHEAD - 1);
-    let mut apply_sparse_search = SPARSE_SEARCH_WINDOW;
+    let mut apply_sparse_search = start + SPARSE_SEARCH_WINDOW;
 
     while pos + HASH_TYPE_LEN < pos_end {
         let max_len = pos_end - pos;
