@@ -5,11 +5,17 @@ use burli_core::{
 };
 use std::io::{self, Write};
 
+/// Block size, as log2 bytes, without [`Options::with_block_bits`]. Blocks
+/// of 1 MiB cost fewer codes than smaller ones, and streams up to their
+/// size take the one-shot path.
+const DEFAULT_BLOCK_BITS: u8 = 20;
+
 /// `std::io::Write` Brotli stream encoder.
 ///
 /// The encoder keeps match-finder workspace and bit-writer capacity while it
-/// accepts chunks. It buffers up to one block of input, so a write may
-/// accept only part of the supplied slice. Each block copies from the
+/// accepts chunks. It buffers up to one block of input, 1 MiB unless the
+/// options set block bits, so a write may accept only part of the supplied
+/// slice, and output comes a block at a time. Each block copies from the
 /// stream before it, up to the window size back, so the encoder keeps up
 /// to two windows of input. Call [`finish`](Self::finish) to write the
 /// final empty meta-block and recover the wrapped writer.
@@ -53,7 +59,7 @@ impl<W: Write> StreamEncoder<W> {
     ///
     /// Returns an error for invalid block bits or unsupported encoder options.
     pub fn with_options(inner: W, options: Options) -> Result<Self, CompressError> {
-        let block_bits = options.block_bits().unwrap_or(MIN_BLOCK_BITS);
+        let block_bits = options.block_bits().unwrap_or(DEFAULT_BLOCK_BITS);
         if !(MIN_BLOCK_BITS..=MAX_BLOCK_BITS).contains(&block_bits) {
             return Err(CompressError::InvalidBlockBits(block_bits));
         }
@@ -350,6 +356,19 @@ mod tests {
         }
     }
 
+    /// Blocks of 64 KiB, so that inputs of a few blocks stay small, and the
+    /// default.
+    const BLOCK_BITS: [Option<u8>; 2] = [Some(16), None];
+
+    fn encoder<W: Write>(inner: W, quality: u8, block_bits: Option<u8>) -> StreamEncoder<W> {
+        let options = Options::default()
+            .with_quality(quality)
+            .unwrap()
+            .with_block_bits(block_bits)
+            .unwrap();
+        StreamEncoder::with_options(inner, options).unwrap()
+    }
+
     #[test]
     fn reset_streams_match_fresh_encoders() {
         let inputs: Vec<Vec<u8>> = [0, 1, 100, 5_000, (1 << 16) + 9, 200_000]
@@ -363,10 +382,10 @@ mod tests {
                     .collect()
             })
             .collect();
-        for quality in 0..=5 {
-            let mut reused = StreamEncoder::new(Vec::new(), quality).unwrap();
+        for (quality, block_bits) in (0..=5).flat_map(|q| BLOCK_BITS.map(|b| (q, b))) {
+            let mut reused = encoder(Vec::new(), quality, block_bits);
             for (i, input) in inputs.iter().enumerate() {
-                let mut fresh = StreamEncoder::new(Vec::new(), quality).unwrap();
+                let mut fresh = encoder(Vec::new(), quality, block_bits);
                 fresh.write_all(input).unwrap();
                 reused.write_all(input).unwrap();
                 if i % 2 == 1 {
@@ -377,7 +396,7 @@ mod tests {
                 assert_eq!(
                     reused.reset(Vec::new()).unwrap(),
                     expected,
-                    "q{quality}, input {i}"
+                    "q{quality}, block {block_bits:?}, input {i}"
                 );
                 assert_eq!(burli_decode::decompress(&expected).unwrap(), *input);
             }
@@ -390,16 +409,19 @@ mod tests {
         let random: Vec<u8> = (0..70_000_u32)
             .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
             .collect();
-        for quality in 0..=5 {
-            let mut reused = StreamEncoder::new(Vec::new(), quality).unwrap();
-            reused.write_all(&text).unwrap();
+        for (quality, block_bits) in (0..=5).flat_map(|q| BLOCK_BITS.map(|b| (q, b))) {
+            let mut reused = encoder(Vec::new(), quality, block_bits);
+            // A flush cuts the stream into blocks of history.
+            reused.write_all(&text[..100_000]).unwrap();
+            reused.flush().unwrap();
+            reused.write_all(&text[100_000..]).unwrap();
             drop(reused.reset(Vec::new()).unwrap());
             // The first blocks skip the matchers: a few bytes, then bytes
             // that look incompressible. The text after them must not match
             // the positions of the stream before.
             let streams: [&[&[u8]]; 2] = [&[&text[..6], &text], &[&random, &text]];
             for parts in streams {
-                let mut fresh = StreamEncoder::new(Vec::new(), quality).unwrap();
+                let mut fresh = encoder(Vec::new(), quality, block_bits);
                 for part in parts {
                     fresh.write_all(part).unwrap();
                     fresh.flush().unwrap();
@@ -442,22 +464,25 @@ mod tests {
             fail_at,
             failed: false,
         };
-        for quality in 0..=5 {
+        for (quality, block_bits) in (0..=5).flat_map(|q| BLOCK_BITS.map(|b| (q, b))) {
             for input in [b"one block ".repeat(100), b"two blocks ".repeat(8000)] {
-                let mut probe = StreamEncoder::new(Vec::new(), quality).unwrap();
+                let mut probe = encoder(Vec::new(), quality, block_bits);
                 probe.write_all(&input).unwrap();
                 let before_reset = probe.get_ref().len();
                 let expected = probe.finish().unwrap();
                 // Fail in the last block with data, then in the stream end.
                 for fail_at in [before_reset, expected.len() - 1] {
-                    let label = format!("q{quality}, {} bytes, fail at {fail_at}", input.len());
-                    let mut encoder = StreamEncoder::new(failing(fail_at), quality).unwrap();
-                    encoder.write_all(&input).unwrap();
-                    assert!(encoder.reset(failing(usize::MAX)).is_err(), "{label}");
+                    let label = format!(
+                        "q{quality}, block {block_bits:?}, {} bytes, fail at {fail_at}",
+                        input.len()
+                    );
+                    let mut stream = encoder(failing(fail_at), quality, block_bits);
+                    stream.write_all(&input).unwrap();
+                    assert!(stream.reset(failing(usize::MAX)).is_err(), "{label}");
                     let open = fail_at == before_reset;
-                    assert_eq!(encoder.write(b"more").is_ok(), open, "{label}");
-                    assert_eq!(encoder.flush().is_ok(), open, "{label}");
-                    let finished = encoder.reset(failing(usize::MAX)).unwrap();
+                    assert_eq!(stream.write(b"more").is_ok(), open, "{label}");
+                    assert_eq!(stream.flush().is_ok(), open, "{label}");
+                    let finished = stream.reset(failing(usize::MAX)).unwrap();
                     let mut whole = input.clone();
                     if open {
                         whole.extend_from_slice(b"more");
@@ -507,7 +532,7 @@ mod tests {
 
     #[test]
     fn stream_encoder_buffers_only_the_tail() {
-        let input = vec![3_u8; (1 << 16) * 2 + 7];
+        let input = vec![3_u8; (1 << DEFAULT_BLOCK_BITS) * 2 + 7];
         let mut encoder = StreamEncoder::new(Vec::new(), 0).unwrap();
 
         encoder.write_all(&input).unwrap();
@@ -543,7 +568,7 @@ mod tests {
         let block = Rng(7).letters(1 << 16);
         let input = [&block[..], &block[..]].concat();
         for quality in 0..=5 {
-            let mut encoder = StreamEncoder::new(Vec::new(), quality).unwrap();
+            let mut encoder = encoder(Vec::new(), quality, Some(16));
             encoder.write_all(&input).unwrap();
             let encoded = encoder.finish().unwrap();
             assert_eq!(burli_decode::decompress(&encoded).unwrap(), input);
@@ -630,7 +655,7 @@ mod tests {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let input = mixed_input(&mut rng, 1_300_000);
         for quality in 0..=5 {
-            for (window_bits, block_bits) in [(16, None), (19, None), (22, Some(17))] {
+            for (window_bits, block_bits) in [(16, None), (19, Some(16)), (22, Some(17))] {
                 let options = Options::default()
                     .with_quality(quality)
                     .unwrap()

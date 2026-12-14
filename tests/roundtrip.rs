@@ -172,14 +172,23 @@ fn streaming_distance_ring_survives_collector_switches() {
     let input = mixed_collector_input();
     let mut failures = Vec::new();
     for quality in 0..=5 {
-        let mut encoder = burli::StreamEncoder::new(Vec::new(), quality).unwrap();
-        encoder.write_all(&input).unwrap();
-        let encoded = encoder.finish().unwrap();
-        failures.extend(decode_failures(
-            &encoded,
-            &input,
-            &format!("streaming q{quality}"),
-        ));
+        // Blocks of 64 KiB switch collectors between blocks, the default
+        // within one.
+        for block_bits in [Some(16), None] {
+            let options = burli::Options::default()
+                .with_quality(quality)
+                .unwrap()
+                .with_block_bits(block_bits)
+                .unwrap();
+            let mut encoder = burli::StreamEncoder::with_options(Vec::new(), options).unwrap();
+            encoder.write_all(&input).unwrap();
+            let encoded = encoder.finish().unwrap();
+            failures.extend(decode_failures(
+                &encoded,
+                &input,
+                &format!("streaming q{quality}, block {block_bits:?}"),
+            ));
+        }
     }
     assert!(failures.is_empty(), "{failures:?}");
 }

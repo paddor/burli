@@ -5,14 +5,21 @@
 - `StreamEncoder` blocks copy from the input before them, up to the window
   size back, as one-shot meta-blocks do. Each block used to start with empty
   match tables. On web assets, JSON API responses, and Silesia files of
-  87 KB to 10 MB, streams written whole come out up to 52% smaller at q1 to
+  87 KB to 10 MB, streams written whole come out up to 54% smaller at q1 to
   q5, and streams flushed every 16 KiB up to 73% smaller. At q3,
-  `citm-catalog.json` takes 14.9 KB written whole (30.8 KB before, 14.4 KB
+  `citm-catalog.json` takes 14.4 KB written whole (30.8 KB before, 14.4 KB
   one-shot) and 17.4 KB flushed every 16 KiB (61.8 KB before). JSON streams
-  encode up to 2.3x faster, as their copies run longer, and binary ones
+  encode up to 2.1x faster, as their copies run longer, and binary ones
   such as Silesia `ooffice` up to 1.5x slower at q5. The encoder keeps up
-  to two windows of input, 8 MiB at the default window.
+  to two windows of input and two blocks, 10 MiB at the default window and
+  block size. A new encoder pays for the window's fresh pages: flushed
+  every 16 KiB, Silesia `sao`, which barely compresses, encodes up to 4x
+  slower at q1, and as fast as before with an encoder kept across streams.
 - q0 `StreamEncoder` compresses. It stored its input before.
+- `StreamEncoder` blocks default to 1 MiB, up from 64 KiB, as larger blocks
+  cost fewer codes: long streams encode up to 13% faster at q0 and 5% at
+  q1. Streams of up to 1 MiB written without a flush come out as one-shot
+  output. Without a flush, output now comes 1 MiB of input at a time.
 - `StreamEncoder` writes and flushes fail after a failed `reset`, until a
   repeated `reset` goes through. They used to add input after the end of
   the stream.
