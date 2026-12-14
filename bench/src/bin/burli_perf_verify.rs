@@ -234,6 +234,8 @@ fn cases() -> Vec<Case> {
         case("stream_encoder", "q5_1m", StreamEncoder(5), Text, MIB),
         case("stream_encoder", "reset_q1_1k", StreamReset(1), Text, KIB),
         case("stream_encoder", "reset_q5_1k", StreamReset(5), Text, KIB),
+        case("stream_encoder", "reset_q1_1m", StreamReset(1), Text, MIB),
+        case("stream_encoder", "reset_q5_1m", StreamReset(5), Text, MIB),
         case("incompressible", "compress_q0_64k", Compress(0), Random, 64 * KIB),
         case("incompressible", "compress_q1_4k", Compress(1), Random, 4 * KIB),
         case("incompressible", "compress_q5_64k", Compress(5), Random, 64 * KIB),

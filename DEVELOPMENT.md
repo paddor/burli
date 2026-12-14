@@ -196,7 +196,7 @@ streams at qualities 5 and 11, whose block splits and context modeling
 Bürli's encoder does not write. Inputs run from 64 B messages to 1 MiB
 bodies: generated JSON logs, binary sensor records, random bytes, and slices
 of every Silesia file. Each case runs in a fresh worker process pinned to
-one CPU and reports the best of 7 rounds; a pass over the 77 cases takes
+one CPU and reports the best of 7 rounds; a pass over the 79 cases takes
 about 70 s per build. The gate calls Bürli through a library crate
 (`bench/app`), so Bürli's generic and `#[inline]` code compiles as it does
 in applications. Workers run with a fixed `argv[0]` and fixed-size corpus
