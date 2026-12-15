@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-15
+
+- Build with `burli` 0.3.10. Streaming compression copies from earlier
+  blocks, up to the window size back: at qualities 1 to 5, streams written
+  whole come out up to 54% smaller, and streams flushed every 16 KiB up to
+  73% smaller. Quality 0 streams compress instead of storing their input.
+  A stream holds up to 10 MiB at the default window, and without a flush,
+  output comes 1 MiB of input at a time. Quality 1 compresses 64-byte
+  inputs 21% to 26% faster.
+
 ## [0.1.2] - 2026-12-12
 
 - Build with `burli` 0.3.9, whose one-shot encoder runs 46% to 72% faster on
