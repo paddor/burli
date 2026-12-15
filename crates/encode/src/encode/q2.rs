@@ -240,6 +240,7 @@ fn collect_with_heap_table<
         PROBE_LAST_DISTANCE,
         PROBE_LAZY_LAST_DISTANCE,
         LONG_MATCH_STORE_STEP,
+        false,
     >(
         input,
         0,
@@ -305,7 +306,7 @@ fn collect_history_with_table<const USE_DICTIONARY: bool>(
     if reset || table.len() != TABLE_SIZE {
         reset_table(&mut table, TABLE_SIZE, NO_POSITION);
     }
-    collect_with_table::<USE_DICTIONARY, TABLE_BITS, 4, true, true, 4>(
+    collect_with_table::<USE_DICTIONARY, TABLE_BITS, 4, true, true, 4, true>(
         input,
         start,
         input_base,
@@ -354,6 +355,7 @@ fn collect_with_stack_table_10<
         PROBE_LAST_DISTANCE,
         PROBE_LAZY_LAST_DISTANCE,
         LONG_MATCH_STORE_STEP,
+        false,
     >(
         input,
         0,
@@ -387,6 +389,7 @@ fn collect_with_stack_table_12<
         PROBE_LAST_DISTANCE,
         PROBE_LAZY_LAST_DISTANCE,
         LONG_MATCH_STORE_STEP,
+        false,
     >(
         input,
         0,
@@ -398,6 +401,11 @@ fn collect_with_stack_table_12<
     );
 }
 
+/// Collects `input[start..]` into `sink`, for one-shot calls with
+/// `HISTORY` false and for [`collect_history`] with it true. One-shot
+/// calls get their own copy with `start` 0, which the compiler folds
+/// into the match loop. Shared with streams, the copy for long inputs
+/// took 5% more time.
 fn collect_with_table<
     const USE_DICTIONARY: bool,
     const TABLE_BITS_FOR_INPUT: usize,
@@ -405,6 +413,7 @@ fn collect_with_table<
     const PROBE_LAST_DISTANCE: bool,
     const PROBE_LAZY_LAST_DISTANCE: bool,
     const LONG_MATCH_STORE_STEP: usize,
+    const HISTORY: bool,
 >(
     input: &[u8],
     start: usize,
@@ -414,6 +423,8 @@ fn collect_with_table<
     table: &mut [u32],
     sink: &mut impl Sink,
 ) {
+    debug_assert!(HISTORY || start == 0);
+    let start = if HISTORY { start } else { 0 };
     debug_assert_eq!(table.len(), 1_usize << TABLE_BITS_FOR_INPUT);
     if input.len() - start < HASH_TYPE_LEN {
         sink.push_tail(start, input.len());

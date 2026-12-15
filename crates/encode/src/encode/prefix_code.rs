@@ -126,8 +126,8 @@ fn write_with<const N: usize, const TUNED: bool, const MAX_BITS: u8>(
         let mut bits = 0;
         for &symbol in symbols {
             let code = simple[usize::from(symbol)];
-            codes[usize::from(symbol)] = (u32::from(code.bits) << 8) | u32::from(code.len);
-            bits += counts[usize::from(symbol)] as usize * usize::from(code.len);
+            codes[usize::from(symbol)] = (u32::from(code.bits()) << 8) | u32::from(code.len());
+            bits += counts[usize::from(symbol)] as usize * usize::from(code.len());
         }
         return Ok((codes, bits));
     }
@@ -817,9 +817,15 @@ mod tests {
                 &mut expected,
             );
             for (symbol, (&code, expected)) in codes.iter().zip(&expected).enumerate() {
+                // Missing symbols match on their length alone.
+                let bits = if expected.len() == u8::MAX {
+                    0
+                } else {
+                    expected.bits()
+                };
                 assert_eq!(
                     (code as u8, (code >> 8) as u16),
-                    (expected.len, expected.bits),
+                    (expected.len(), bits),
                     "N {N} case {case} symbol {symbol}"
                 );
             }

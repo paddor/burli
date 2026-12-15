@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn flat_codes_match_static_codes() {
-        let pack = |code: DenseSymbolCode| (u32::from(code.len) << 16) | u32::from(code.bits);
+        let pack = |code: DenseSymbolCode| (u32::from(code.len()) << 16) | u32::from(code.bits());
         for insert_code in 0..24 {
             for copy_code in 0..24 {
                 let symbol =

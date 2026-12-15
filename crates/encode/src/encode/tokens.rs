@@ -469,9 +469,9 @@ fn packed_codes<const N: usize>(
     let mut bits = 0;
     let mut codes = [0; N];
     for ((code, dense), &count) in codes.iter_mut().zip(dense).zip(counts) {
-        *code = (u32::from(dense.bits) << 8) | u32::from(dense.len);
+        *code = (u32::from(dense.bits()) << 8) | u32::from(dense.len());
         if count != 0 {
-            bits += count as usize * usize::from(dense.len);
+            bits += count as usize * usize::from(dense.len());
         }
     }
     (codes, bits)

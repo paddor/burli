@@ -27,6 +27,9 @@
   wrapped writer, and keeps two output buffers in turn. A second write of
   1 to 3 bytes used to follow, so a `Vec` writer could end up with twice
   the room it needs, and each block allocated a new buffer.
+- q1 compresses 64-byte inputs 21% to 26% faster. Its prefix code maps of
+  up to 704 symbols fill with one `memset`, where each symbol took two
+  stores.
 
 ## [0.3.7] - 2026-12-12
 

@@ -47,7 +47,10 @@ pub(crate) struct Workspace {
     one_pass_table: Vec<u16>,
     /// Hash table of the q0 encoder for inputs above 64 KiB.
     long_table: Vec<u32>,
-    long_codes: one_pass::LongCodes,
+    /// The q0 history collector's codes, made by the first stream that
+    /// takes it. Boxed, so one-shot calls do not zero them.
+    #[cfg(feature = "std")]
+    long_codes: Option<Box<one_pass::LongCodes>>,
     q1: q1::Workspace,
     two_pass: two_pass::Commands,
     q2: q2::Workspace,
@@ -213,8 +216,16 @@ fn vec_bytes<T>(vec: &Vec<T>) -> usize {
 impl Workspace {
     /// Bytes the tables and buffers made so far take on the heap.
     pub(crate) fn heap_size(&self) -> usize {
+        #[cfg(feature = "std")]
+        let long_codes = self
+            .long_codes
+            .as_ref()
+            .map_or(0, |_| core::mem::size_of::<one_pass::LongCodes>());
+        #[cfg(not(feature = "std"))]
+        let long_codes = 0;
         vec_bytes(&self.one_pass_table)
             + vec_bytes(&self.long_table)
+            + long_codes
             + self.q1.heap_size()
             + self.two_pass.heap_size()
             + self.q2.heap_size()
@@ -859,7 +870,7 @@ impl EncoderPlan {
                     0,
                     true,
                     &mut workspace.long_table,
-                    &mut workspace.long_codes,
+                    &mut one_pass::LongCodes::default(),
                     &mut workspace.distance_ring,
                 )?;
             } else {
@@ -1085,7 +1096,7 @@ impl EncoderPlan {
                     writer,
                     block,
                     &mut workspace.long_table,
-                    &mut workspace.long_codes,
+                    workspace.long_codes.get_or_insert_default(),
                     &mut workspace.distance_ring,
                 )? {
                     workspace.history = true;
@@ -1102,7 +1113,7 @@ impl EncoderPlan {
                     start,
                     reset,
                     &mut workspace.long_table,
-                    &mut workspace.long_codes,
+                    workspace.long_codes.get_or_insert_default(),
                     &mut workspace.distance_ring,
                 )?;
             } else {
@@ -1739,7 +1750,7 @@ fn write_fast_compressed_literal_meta_block(
         .iter()
         .zip(&literal_code_map)
         .filter(|&(&count, _)| count != 0)
-        .map(|(&count, code)| count * usize::from(code.len))
+        .map(|(&count, code)| count * usize::from(code.len()))
         .sum();
     write_literals_in_fours(writer, input, &literal_code_map, literal_bits);
     Ok(())
@@ -1824,8 +1835,8 @@ fn write_literals_in_fours(
     const _: () = assert!(4 * FAST_CODE_BITS <= MAX_BITS_PER_OP);
     let code = |byte: u8| {
         let code = codes[usize::from(byte)];
-        debug_assert!(code.len <= FAST_CODE_BITS);
-        (u64::from(code.bits), code.len)
+        debug_assert!(code.len() <= FAST_CODE_BITS);
+        (u64::from(code.bits()), code.len())
     };
     let (chunks, remainder) = input.as_chunks::<4>();
     let remainder_bits = remainder
@@ -2413,9 +2424,9 @@ fn write_complex_prefix_code_lengths(
         let mut bits = 0;
         if single_code != Some(usize::from(symbol)) {
             let code = code_length_code_map[usize::from(symbol)];
-            debug_assert!(code.len != u8::MAX);
-            width = code.len;
-            bits = u64::from(code.bits);
+            debug_assert!(code.len() != u8::MAX);
+            width = code.len();
+            bits = u64::from(code.bits());
         }
         match symbol {
             16 => {
@@ -2585,9 +2596,9 @@ fn write_encoded_code_length_tree(
         let mut bits = 0;
         if single_code != Some(usize::from(symbol)) {
             let code = code_length_code_map[usize::from(symbol)];
-            debug_assert!(code.len != u8::MAX);
-            width = code.len;
-            bits = u64::from(code.bits);
+            debug_assert!(code.len() != u8::MAX);
+            width = code.len();
+            bits = u64::from(code.bits());
         }
         match symbol {
             16 => {
@@ -3115,16 +3126,13 @@ fn command_symbol_for_insert_copy(
 fn static_command_code(symbol: u16) -> Result<DenseSymbolCode, CompressError> {
     let symbol = usize::from(symbol);
     if symbol < 448 {
-        return Ok(DenseSymbolCode {
-            len: 9,
-            bits: reverse_bits_u16(symbol as u16, 9),
-        });
+        return Ok(DenseSymbolCode::new(9, reverse_bits_u16(symbol as u16, 9)));
     }
     if symbol < COMMAND_ALPHABET_SIZE {
-        return Ok(DenseSymbolCode {
-            len: 11,
-            bits: reverse_bits_u16((1792 + symbol - 448) as u16, 11),
-        });
+        return Ok(DenseSymbolCode::new(
+            11,
+            reverse_bits_u16((1792 + symbol - 448) as u16, 11),
+        ));
     }
     Err(BurliError::Format("Brotli command symbol exceeds alphabet"))
 }
@@ -3136,10 +3144,7 @@ fn static_distance_code(symbol: u16) -> Result<DenseSymbolCode, CompressError> {
             "Brotli distance symbol exceeds alphabet",
         ));
     }
-    Ok(DenseSymbolCode {
-        len: 6,
-        bits: reverse_bits_u16(symbol, 6),
-    })
+    Ok(DenseSymbolCode::new(6, reverse_bits_u16(symbol, 6)))
 }
 
 #[cfg(test)]
@@ -3210,16 +3215,30 @@ struct SymbolCode {
     bits: u16,
 }
 
+/// A symbol's prefix code: its length from bit 16, and its bits below.
+/// One `u32`, so a map of them fills with one `memset`. As a pair of
+/// fields, each entry took two stores: the 704 of a command map took 15%
+/// of the time of a 64-byte input.
 #[derive(Clone, Copy, Debug)]
-struct DenseSymbolCode {
-    len: u8,
-    bits: u16,
+struct DenseSymbolCode(u32);
+
+impl DenseSymbolCode {
+    const fn new(len: u8, bits: u16) -> Self {
+        Self((len as u32) << 16 | bits as u32)
+    }
+
+    /// Length of the code in bits, or `u8::MAX` for a missing symbol.
+    const fn len(self) -> u8 {
+        (self.0 >> 16) as u8
+    }
+
+    const fn bits(self) -> u16 {
+        self.0 as u16
+    }
 }
 
-const MISSING_DENSE_SYMBOL_CODE: DenseSymbolCode = DenseSymbolCode {
-    len: u8::MAX,
-    bits: 0,
-};
+/// All ones, so maps of it fill with a `memset`.
+const MISSING_DENSE_SYMBOL_CODE: DenseSymbolCode = DenseSymbolCode(u32::MAX);
 
 fn write_simple_prefix_code_symbols(
     writer: &mut BitWriter,
@@ -3275,22 +3294,22 @@ fn fill_dense_simple_symbol_code_map<const N: usize>(
 ) {
     match symbols.len() {
         1 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 0, bits: 0 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(0, 0);
         }
         2 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 1, bits: 0 };
-            map[usize::from(symbols[1])] = DenseSymbolCode { len: 1, bits: 1 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(1, 0);
+            map[usize::from(symbols[1])] = DenseSymbolCode::new(1, 1);
         }
         3 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 1, bits: 0 };
-            map[usize::from(symbols[1])] = DenseSymbolCode { len: 2, bits: 1 };
-            map[usize::from(symbols[2])] = DenseSymbolCode { len: 2, bits: 3 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(1, 0);
+            map[usize::from(symbols[1])] = DenseSymbolCode::new(2, 1);
+            map[usize::from(symbols[2])] = DenseSymbolCode::new(2, 3);
         }
         4 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 2, bits: 0 };
-            map[usize::from(symbols[1])] = DenseSymbolCode { len: 2, bits: 2 };
-            map[usize::from(symbols[2])] = DenseSymbolCode { len: 2, bits: 1 };
-            map[usize::from(symbols[3])] = DenseSymbolCode { len: 2, bits: 3 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(2, 0);
+            map[usize::from(symbols[1])] = DenseSymbolCode::new(2, 2);
+            map[usize::from(symbols[2])] = DenseSymbolCode::new(2, 1);
+            map[usize::from(symbols[3])] = DenseSymbolCode::new(2, 3);
         }
         _ => unreachable!(),
     }
@@ -3424,7 +3443,7 @@ fn fill_dense_symbol_code_map_from_lengths<const N: usize>(
         let bits = u32::from(code)
             .reverse_bits()
             .wrapping_shr(32 - u32::from(len)) as u16;
-        *entry = DenseSymbolCode { len, bits };
+        *entry = DenseSymbolCode::new(len, bits);
     }
 }
 

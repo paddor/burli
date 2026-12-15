@@ -83,7 +83,7 @@ pub(super) fn collect(
     sink: &mut impl Sink,
 ) {
     if input.len() <= tune::Q5_TINY_INPUT_MAX {
-        collect_with_params::<8, 4, 4, 4, false, 1>(
+        collect_with_params::<8, 4, 4, 4, false, 1, false>(
             input,
             0,
             true,
@@ -93,7 +93,7 @@ pub(super) fn collect(
             sink,
         );
     } else if input.len() <= tune::Q5_SMALL_INPUT_MAX {
-        collect_with_params::<13, 3, 4, 4, true, 1>(
+        collect_with_params::<13, 3, 4, 4, true, 1, false>(
             input,
             0,
             true,
@@ -103,7 +103,7 @@ pub(super) fn collect(
             sink,
         );
     } else if input.len() <= tune::Q5_MEDIUM_INPUT_MAX {
-        collect_with_params::<15, 3, 4, 4, true, 1>(
+        collect_with_params::<15, 3, 4, 4, true, 1, false>(
             input,
             0,
             true,
@@ -113,7 +113,7 @@ pub(super) fn collect(
             sink,
         );
     } else if input.len() <= tune::Q5_SMALL_MEDIUM_INPUT_MAX {
-        collect_with_params::<13, 3, 4, 4, true, 1>(
+        collect_with_params::<13, 3, 4, 4, true, 1, false>(
             input,
             0,
             true,
@@ -123,7 +123,7 @@ pub(super) fn collect(
             sink,
         );
     } else if input.len() >= tune::Q5_LARGE_INPUT_MIN {
-        collect_with_params::<15, 4, 5, 8, true, 1>(
+        collect_with_params::<15, 4, 5, 8, true, 1, false>(
             input,
             0,
             true,
@@ -133,7 +133,7 @@ pub(super) fn collect(
             sink,
         );
     } else {
-        collect_with_params::<14, 3, 4, 4, false, 1>(
+        collect_with_params::<14, 3, 4, 4, false, 1, false>(
             input,
             0,
             true,
@@ -165,7 +165,7 @@ pub(super) fn collect_history(
     sink: &mut impl Sink,
 ) {
     if input_base + start >= tune::Q5_LARGE_INPUT_MIN {
-        collect_with_params::<15, 4, 5, 8, true, 1>(
+        collect_with_params::<15, 4, 5, 8, true, 1, true>(
             input,
             start,
             reset,
@@ -175,7 +175,7 @@ pub(super) fn collect_history(
             sink,
         );
     } else {
-        collect_with_params::<14, 3, 4, 4, true, 1>(
+        collect_with_params::<14, 3, 4, 4, true, 1, true>(
             input,
             start,
             reset,
@@ -203,6 +203,11 @@ impl Workspace {
     }
 }
 
+/// Collects `input[start..]` into `sink`, for [`collect`] with `HISTORY`
+/// false and for [`collect_history`] with it true. One-shot calls get
+/// their own copy with `start` 0 and `reset`, which the compiler folds
+/// into the match loop. Shared with streams, the copy for large inputs
+/// kept bounds checks there that took 13% more instructions.
 fn collect_with_params<
     const BUCKET_BITS: usize,
     const BLOCK_BITS: usize,
@@ -210,6 +215,7 @@ fn collect_with_params<
     const HASH_READ_LEN: usize,
     const SKIP_DICT_AFTER_MATCH: bool,
     const SPARSE_SKIP_MULTIPLIER: usize,
+    const HISTORY: bool,
 >(
     input: &[u8],
     start: usize,
@@ -219,6 +225,8 @@ fn collect_with_params<
     workspace: &mut Workspace,
     sink: &mut impl Sink,
 ) {
+    debug_assert!(HISTORY || (start == 0 && reset));
+    let (start, reset) = if HISTORY { (start, reset) } else { (0, true) };
     if input.len() - start < HASH_READ_LEN {
         if reset {
             // The tables go unused, but must not carry stale positions into
