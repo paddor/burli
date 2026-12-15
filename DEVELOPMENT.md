@@ -109,11 +109,18 @@ cargo fuzz run burli-decode-reuse
 cargo fuzz run burli-roundtrip
 cargo fuzz run burli-push
 cargo fuzz run burli-stream
+cargo fuzz run burli-differential
 ```
 
 `burli-stream` drives `StreamEncoder` with options, writes, flushes, and
 resets from the input, and checks after each flush that the stream so far
 decodes to the input so far.
+
+`burli-differential` decodes each input with burli and with Google's C
+decoder from `libbrotli-dev`. Burli must accept what C accepts, with the
+same output and stream end, and refuse what C refuses. C refuses a raw
+dictionary copy that runs past the dictionary end, which RFC 9841 allows,
+so the target skips that input.
 
 The code has no `unsafe`, so targets can build with `--sanitizer none`.
 `scripts/overnight_fuzz.sh` does that by default.

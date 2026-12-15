@@ -32,6 +32,8 @@
   stores.
 - Benchmark streaming encoders with `burli_bench --stream`, written whole
   or flushed after each write of a given size. `stream.svg` charts them.
+- Add a fuzz target that decodes against Google's C decoder. Burli must
+  accept what C accepts, with the same output, and refuse what C refuses.
 
 ## [0.3.9] - 2026-12-12
 
