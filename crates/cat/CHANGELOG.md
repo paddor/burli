@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-15
+
+- Update `burli-core` to `0.3.4`, `burli-encode` to `0.3.8`, and `burli-decode`
+  to `0.3.8`.
+
 ## [0.2.9] - 2026-12-12
 
 - Update `burli-core` to `0.3.3`, `burli-encode` to `0.3.7`, and `burli-decode`

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-15
+
 - `StreamEncoder` blocks copy from the input before them, up to the window
   size back, as one-shot meta-blocks do. Each block used to start with empty
   match tables. On web assets, JSON API responses, and Silesia files of

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-15
+
 - Add `BitWriter::swap_full_bytes`.
 
 ## [0.3.3] - 2026-12-12

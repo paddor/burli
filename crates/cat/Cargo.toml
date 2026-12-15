@@ -1,6 +1,6 @@
 [package]
 name = "burli-cat"
-version = "0.2.9"
+version = "0.2.10"
 edition = "2024"
 rust-version = "1.89"
 description = "Concat fragments for burli Brotli streams"
@@ -23,9 +23,9 @@ alloc = ["burli-core/alloc", "burli-encode/alloc", "burli-decode/alloc"]
 paranoid = ["burli-core/paranoid", "burli-encode/paranoid", "burli-decode/paranoid"]
 
 [dependencies]
-burli-core = { version = "0.3.3", path = "../core", default-features = false }
-burli-encode = { version = "0.3.7", path = "../encode", default-features = false }
-burli-decode = { version = "0.3.7", path = "../decode", default-features = false }
+burli-core = { version = "0.3.4", path = "../core", default-features = false }
+burli-encode = { version = "0.3.8", path = "../encode", default-features = false }
+burli-decode = { version = "0.3.8", path = "../decode", default-features = false }
 
 [dev-dependencies]
 rust-brotli = { package = "brotli", version = "8.0.4" }
