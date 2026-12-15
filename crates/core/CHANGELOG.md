@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add `BitWriter::swap_full_bytes`.
+
 ## [0.3.3] - 2026-12-12
 
 - Add `BitWriter::capacity`.

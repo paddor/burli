@@ -329,8 +329,8 @@ fn write_batch_body(
     let total_bits = batch_body_bits(batch, literal_code_map, command_code_map);
     let literal_max_len = literal_code_map
         .iter()
-        .filter(|code| code.len != u8::MAX)
-        .map(|code| code.len)
+        .filter(|code| code.len() != u8::MAX)
+        .map(|code| code.len())
         .max()
         .unwrap_or(0);
     writer.write_bits_with(total_bits, |sink| {
@@ -341,11 +341,11 @@ fn write_batch_body(
             debug_assert!(code < INTERNAL_COMMAND_ALPHABET_SIZE);
             let command_code = command_code_map[code];
             let extra_bits = INTERNAL_NUM_EXTRA_BITS[code];
-            debug_assert!(command_code.len != u8::MAX);
+            debug_assert!(command_code.len() != u8::MAX);
             debug_assert!(extra_bits == 0 || extra < (1_usize << extra_bits));
             sink.write(
-                command_code.len + extra_bits,
-                u64::from(command_code.bits) | ((extra as u64) << command_code.len),
+                command_code.len() + extra_bits,
+                u64::from(command_code.bits()) | ((extra as u64) << command_code.len()),
             );
 
             if code < INTERNAL_INSERT_OFFSET.len() {
@@ -372,7 +372,7 @@ fn batch_body_bits(
         .iter()
         .zip(literal_code_map)
         .filter(|&(&count, _)| count != 0)
-        .map(|(&count, code)| count * usize::from(code.len))
+        .map(|(&count, code)| count * usize::from(code.len()))
         .sum::<usize>();
     let command_bits = batch
         .command_frequencies
@@ -380,7 +380,7 @@ fn batch_body_bits(
         .zip(command_code_map)
         .zip(INTERNAL_NUM_EXTRA_BITS)
         .filter(|&((&count, _), _)| count != 0)
-        .map(|((&count, code), extra_bits)| count * usize::from(code.len + extra_bits))
+        .map(|((&count, code), extra_bits)| count * usize::from(code.len() + extra_bits))
         .sum::<usize>();
     literal_bits + command_bits
 }
@@ -398,8 +398,8 @@ fn write_literal_span(
     const _: () = assert!(3 * super::MAX_CODE_BITS <= MAX_BITS_PER_OP);
     let code = |literal: u8| {
         let code = literal_code_map[usize::from(literal)];
-        debug_assert!(code.len != u8::MAX);
-        (u64::from(code.bits), code.len)
+        debug_assert!(code.len() != u8::MAX);
+        (u64::from(code.bits()), code.len())
     };
     let pack = |literals: &[u8]| {
         let (mut bits, mut width) = code(literals[0]);

@@ -240,8 +240,10 @@ fn collect_with_heap_table<
         PROBE_LAST_DISTANCE,
         PROBE_LAZY_LAST_DISTANCE,
         LONG_MATCH_STORE_STEP,
+        false,
     >(
         input,
+        0,
         input_base,
         max_backward_distance,
         workspace,
@@ -249,6 +251,87 @@ fn collect_with_heap_table<
         sink,
     );
     workspace.table = table;
+}
+
+/// Collects `input[start..]` as [`collect`] does for the stream so far,
+/// with copies that may reach back into `input[..start]`, which starts
+/// `input_base` bytes into the stream. The table carries the positions of
+/// the calls before, unless `reset`, so the stream encoder calls this for
+/// each block of its window.
+#[cfg(feature = "std")]
+pub(super) fn collect_history(
+    input: &[u8],
+    start: usize,
+    reset: bool,
+    input_base: usize,
+    max_backward_distance: usize,
+    workspace: &mut Workspace,
+    sink: &mut impl Sink,
+) {
+    if input_base + input.len() > tune::Q2_USE_DICTIONARY_MAX_INPUT {
+        collect_history_with_table::<false>(
+            input,
+            start,
+            reset,
+            input_base,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
+    } else {
+        collect_history_with_table::<true>(
+            input,
+            start,
+            reset,
+            input_base,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
+    }
+}
+
+#[cfg(feature = "std")]
+#[inline(never)]
+fn collect_history_with_table<const USE_DICTIONARY: bool>(
+    input: &[u8],
+    start: usize,
+    reset: bool,
+    input_base: usize,
+    max_backward_distance: usize,
+    workspace: &mut Workspace,
+    sink: &mut impl Sink,
+) {
+    let mut table = core::mem::take(&mut workspace.table);
+    if reset || table.len() != TABLE_SIZE {
+        reset_table(&mut table, TABLE_SIZE, NO_POSITION);
+    }
+    collect_with_table::<USE_DICTIONARY, TABLE_BITS, 4, true, true, 4, true>(
+        input,
+        start,
+        input_base,
+        max_backward_distance,
+        workspace,
+        &mut table,
+        sink,
+    );
+    workspace.table = table;
+}
+
+#[cfg(feature = "std")]
+impl Workspace {
+    /// Moves the positions in the table `shift` bytes toward the start,
+    /// as the stream encoder drops that many bytes of its window. Entries
+    /// of dropped positions go empty.
+    pub(super) fn rebase(&mut self, shift: u32) {
+        for entry in &mut self.table {
+            if *entry == NO_POSITION || *entry < shift {
+                *entry = NO_POSITION;
+            } else {
+                *entry -= shift;
+            }
+        }
+    }
 }
 
 fn collect_with_stack_table_10<
@@ -272,8 +355,10 @@ fn collect_with_stack_table_10<
         PROBE_LAST_DISTANCE,
         PROBE_LAZY_LAST_DISTANCE,
         LONG_MATCH_STORE_STEP,
+        false,
     >(
         input,
+        0,
         input_base,
         max_backward_distance,
         workspace,
@@ -304,8 +389,10 @@ fn collect_with_stack_table_12<
         PROBE_LAST_DISTANCE,
         PROBE_LAZY_LAST_DISTANCE,
         LONG_MATCH_STORE_STEP,
+        false,
     >(
         input,
+        0,
         input_base,
         max_backward_distance,
         workspace,
@@ -314,6 +401,11 @@ fn collect_with_stack_table_12<
     );
 }
 
+/// Collects `input[start..]` into `sink`, for one-shot calls with
+/// `HISTORY` false and for [`collect_history`] with it true. One-shot
+/// calls get their own copy with `start` 0, which the compiler folds
+/// into the match loop. Shared with streams, the copy for long inputs
+/// took 5% more time.
 fn collect_with_table<
     const USE_DICTIONARY: bool,
     const TABLE_BITS_FOR_INPUT: usize,
@@ -321,26 +413,30 @@ fn collect_with_table<
     const PROBE_LAST_DISTANCE: bool,
     const PROBE_LAZY_LAST_DISTANCE: bool,
     const LONG_MATCH_STORE_STEP: usize,
+    const HISTORY: bool,
 >(
     input: &[u8],
+    start: usize,
     input_base: usize,
     max_backward_distance: usize,
     workspace: &mut Workspace,
     table: &mut [u32],
     sink: &mut impl Sink,
 ) {
+    debug_assert!(HISTORY || start == 0);
+    let start = if HISTORY { start } else { 0 };
     debug_assert_eq!(table.len(), 1_usize << TABLE_BITS_FOR_INPUT);
-    if input.len() < HASH_TYPE_LEN {
-        sink.push_tail(0, input.len());
+    if input.len() - start < HASH_TYPE_LEN {
+        sink.push_tail(start, input.len());
         return;
     }
 
-    let mut pos = 0_usize;
-    let mut insert_start = 0_usize;
+    let mut pos = start;
+    let mut insert_start = start;
     let mut dist_cache = workspace.dist_cache;
     let pos_end = input.len();
     let store_end = input.len().saturating_sub(STORE_LOOKAHEAD - 1);
-    let mut apply_sparse_search = SPARSE_SEARCH_WINDOW;
+    let mut apply_sparse_search = start + SPARSE_SEARCH_WINDOW;
 
     while pos + HASH_TYPE_LEN < pos_end {
         let max_len = pos_end - pos;

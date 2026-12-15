@@ -46,3 +46,17 @@ path = "fuzz_targets/push.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "burli-stream"
+path = "fuzz_targets/stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "burli-differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false

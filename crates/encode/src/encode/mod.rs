@@ -47,6 +47,10 @@ pub(crate) struct Workspace {
     one_pass_table: Vec<u16>,
     /// Hash table of the q0 encoder for inputs above 64 KiB.
     long_table: Vec<u32>,
+    /// The q0 history collector's codes, made by the first stream that
+    /// takes it. Boxed, so one-shot calls do not zero them.
+    #[cfg(feature = "std")]
+    long_codes: Option<Box<one_pass::LongCodes>>,
     q1: q1::Workspace,
     two_pass: two_pass::Commands,
     q2: q2::Workspace,
@@ -57,6 +61,14 @@ pub(crate) struct Workspace {
     /// The last input byte of the meta-blocks so far, which literal contexts
     /// of the next one start from.
     last_byte: u8,
+    /// Whether the tables of this quality's history collector hold
+    /// positions of the stream so far, see [`write_stream_history_chunk`].
+    #[cfg(feature = "std")]
+    history: bool,
+    /// Whether the q1 history collector matches as for binary input, as
+    /// the stream's first history block looked.
+    #[cfg(feature = "std")]
+    history_binary: bool,
 }
 
 /// Refills `table` with `len` entries of `fill`, keeping its allocation.
@@ -204,8 +216,16 @@ fn vec_bytes<T>(vec: &Vec<T>) -> usize {
 impl Workspace {
     /// Bytes the tables and buffers made so far take on the heap.
     pub(crate) fn heap_size(&self) -> usize {
+        #[cfg(feature = "std")]
+        let long_codes = self
+            .long_codes
+            .as_ref()
+            .map_or(0, |_| core::mem::size_of::<one_pass::LongCodes>());
+        #[cfg(not(feature = "std"))]
+        let long_codes = 0;
         vec_bytes(&self.one_pass_table)
             + vec_bytes(&self.long_table)
+            + long_codes
             + self.q1.heap_size()
             + self.two_pass.heap_size()
             + self.q2.heap_size()
@@ -217,7 +237,37 @@ impl Workspace {
     pub(crate) fn reset_stream(&mut self) {
         self.distance_ring = DistanceRing::default();
         self.last_byte = 0;
+        #[cfg(feature = "std")]
+        {
+            self.history = false;
+        }
         self.load_distance_ring();
+    }
+
+    /// Moves the positions in the history tables `shift` bytes toward the
+    /// start, after the stream encoder dropped that many bytes from the
+    /// front of its window. Positions that fall off the front go empty, or
+    /// to the first byte where tables have no empty entry. The collectors
+    /// check each candidate they take, so either is safe.
+    ///
+    /// The q0 table keeps only the low 18 bits of its positions, so
+    /// `shift` must be a multiple of [`one_pass::LONG_MAX_DISTANCE`], which
+    /// leaves its entries as they are.
+    #[cfg(feature = "std")]
+    pub(crate) fn rebase_history(&mut self, shift: usize) {
+        debug_assert_eq!(shift % one_pass::LONG_MAX_DISTANCE, 0);
+        if !self.history {
+            return;
+        }
+        let shift = u32::try_from(shift).unwrap_or(u32::MAX);
+        // The q1 table holds positions, and 0 when empty.
+        for entry in &mut self.q1.table {
+            *entry = entry.saturating_sub(shift);
+        }
+        self.q2.rebase(shift);
+        self.q3.rebase(shift);
+        self.q4.rebase(shift);
+        self.q5.rebase(shift);
     }
 
     /// Start every ring-relative collector from the decoder's ring.
@@ -400,6 +450,39 @@ pub(crate) fn write_stream_chunk_with_workspace(
         allow_cross_collector_shortcuts,
         workspace,
     )
+}
+
+/// The stream encoder drops bytes from the front of its window in
+/// multiples of this, as [`Workspace::rebase_history`] needs.
+#[cfg(feature = "std")]
+pub(crate) const HISTORY_SHIFT_STEP: usize = one_pass::LONG_MAX_DISTANCE;
+
+/// Writes `input[start..]`, the next bytes of a stream, as meta-blocks
+/// whose copies may reach back into `input[..start]`, the stream's bytes
+/// right before them. `input` starts `input_base` bytes into the stream.
+/// The history tables of `workspace` carry over from the call before, until
+/// [`Workspace::reset_stream`]; when the caller drops bytes from the front
+/// of its window, [`Workspace::rebase_history`] moves them along.
+#[cfg(feature = "std")]
+pub(crate) fn write_stream_history_chunk(
+    writer: &mut BitWriter,
+    input: &[u8],
+    start: usize,
+    input_base: usize,
+    options: &Options,
+    workspace: &mut Workspace,
+) -> Result<(), CompressError> {
+    if input.len() == start {
+        return Ok(());
+    }
+    let plan = EncoderPlan::from_options(input.len() - start, options)?;
+    workspace.load_distance_ring();
+    let copies = plan.write_history_meta_block(writer, input, start, input_base, workspace)?;
+    debug_assert!(!matches!(copies, Copies::Tokens(_)));
+    if let Some(&last) = input.last() {
+        workspace.last_byte = last;
+    }
+    Ok(())
 }
 
 pub(crate) fn encode_literal_fragment_with_options(
@@ -784,7 +867,10 @@ impl EncoderPlan {
                 one_pass::write_long(
                     writer,
                     input,
+                    0,
+                    true,
                     &mut workspace.long_table,
+                    &mut one_pass::LongCodes::default(),
                     &mut workspace.distance_ring,
                 )?;
             } else {
@@ -805,35 +891,7 @@ impl EncoderPlan {
         // literals alone compress about as well. Short blocks gain little
         // from a Huffman code, so lower qualities store them.
         if sparse::is_low_compressibility_block(input) {
-            if input.len() < tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(self.quality)] {
-                crate::metablock::write_uncompressed_meta_block(writer, input)?;
-            } else if input.len() >= tune::LOW_COMPRESS_CONTEXT_MIN_INPUT
-                && tune::LOW_COMPRESS_CONTEXT_CODES[usize::from(self.quality)] > 1
-            {
-                let blocks = input.len().div_ceil(tune::LOW_COMPRESS_CONTEXT_BLOCK_SIZE);
-                let mut previous = workspace.last_byte;
-                for chunk in input.chunks(input.len().div_ceil(blocks)) {
-                    let mark = writer.mark();
-                    if !context_literals::write(
-                        writer,
-                        chunk,
-                        previous,
-                        tune::LOW_COMPRESS_CONTEXT_CODES[usize::from(self.quality)],
-                        tune::LOW_COMPRESS_CONTEXT_ALL_PAIRS[usize::from(self.quality)],
-                        tune::LOW_COMPRESS_CONTEXT_SAMPLE[usize::from(self.quality)],
-                    )? {
-                        writer.rewind(mark);
-                        crate::metablock::write_uncompressed_meta_block(writer, chunk)?;
-                    }
-                    previous = chunk[chunk.len() - 1];
-                }
-            } else {
-                // Equal parts, so no short last part pays for its own code.
-                let blocks = input.len().div_ceil(tune::LOW_COMPRESS_LITERAL_BLOCK_SIZE);
-                for chunk in input.chunks(input.len().div_ceil(blocks)) {
-                    write_fast_compressed_literal_meta_block(writer, chunk)?;
-                }
-            }
+            self.write_low_compressibility_meta_blocks(writer, input, workspace.last_byte)?;
             return Ok(Copies::None);
         }
 
@@ -866,6 +924,7 @@ impl EncoderPlan {
             return self.write_tokens(
                 writer,
                 input,
+                0,
                 input_base,
                 tune::Q1_DELAYED_SYMBOLS,
                 0,
@@ -877,13 +936,13 @@ impl EncoderPlan {
                             { tune::Q1_LONG_BINARY_TABLE_SIZE },
                             { tune::Q1_LONG_BINARY_MIN_MATCH },
                             { tune::Q1_LONG_BINARY_TAIL },
-                        >(input, max, last_distance, table, sink);
+                        >(input, 0, true, max, last_distance, table, sink);
                     } else {
                         two_pass::collect_long::<
                             { tune::Q1_LONG_TABLE_SIZE },
                             { tune::Q1_LONG_MIN_MATCH },
                             { tune::Q1_LONG_TAIL },
-                        >(input, max, last_distance, table, sink);
+                        >(input, 0, true, max, last_distance, table, sink);
                     }
                 },
             );
@@ -900,6 +959,7 @@ impl EncoderPlan {
                 return self.write_tokens(
                     writer,
                     input,
+                    0,
                     input_base,
                     tune::MAX_DELAYED_SYMBOLS,
                     0,
@@ -920,6 +980,7 @@ impl EncoderPlan {
             return self.write_tokens(
                 writer,
                 input,
+                0,
                 input_base,
                 tune::MAX_DELAYED_SYMBOLS,
                 Q2_MAX_STATIC_COMMANDS,
@@ -942,6 +1003,7 @@ impl EncoderPlan {
             return self.write_tokens(
                 writer,
                 input,
+                0,
                 input_base,
                 tune::MAX_DELAYED_SYMBOLS,
                 0,
@@ -962,6 +1024,7 @@ impl EncoderPlan {
                 return self.write_tokens(
                     writer,
                     input,
+                    0,
                     input_base,
                     tune::Q5_DELAYED_SYMBOLS,
                     0,
@@ -973,6 +1036,7 @@ impl EncoderPlan {
             return self.write_tokens(
                 writer,
                 input,
+                0,
                 input_base,
                 tune::Q4_DELAYED_SYMBOLS,
                 0,
@@ -986,6 +1050,7 @@ impl EncoderPlan {
             return self.write_tokens(
                 writer,
                 input,
+                0,
                 input_base,
                 tune::Q5_DELAYED_SYMBOLS,
                 0,
@@ -997,13 +1062,234 @@ impl EncoderPlan {
         unreachable!("all scoped encoder paths are handled above")
     }
 
-    /// Writes the tokens `collect` pushes as in [`tokens::Writer`], and
-    /// advances `ring` past their copies.
+    /// Writes `input[start..]` as meta-blocks whose copies may reach back
+    /// into `input[..start]`, with the history collector of the quality.
+    /// Its tables start empty on the first call that runs it in a stream,
+    /// and hold the positions of the calls before after that.
+    #[cfg(feature = "std")]
+    fn write_history_meta_block(
+        self,
+        writer: &mut BitWriter,
+        input: &[u8],
+        start: usize,
+        input_base: usize,
+        workspace: &mut Workspace,
+    ) -> Result<Copies, CompressError> {
+        let block = &input[start..];
+        let max = self.max_backward_distance;
+        if block.len() < self.path.min_match_len() {
+            write_compressed_literal_meta_block(writer, block)?;
+            return Ok(Copies::None);
+        }
+
+        if self.path == EncoderPath::FastOnePass {
+            if max >= one_pass::LONG_MAX_DISTANCE
+                && start == 0
+                && block.len() < tune::Q0_ONE_PASS_MAX_INPUT
+            {
+                // A first block that a flush cuts short takes a fixed code
+                // for its size, as one-shot input of its size does, instead
+                // of codes from counts. Below the sampler's size, only
+                // blocks that do not shrink are stored. Later blocks copy
+                // through its table.
+                if one_pass::write_first(
+                    writer,
+                    block,
+                    &mut workspace.long_table,
+                    workspace.long_codes.get_or_insert_default(),
+                    &mut workspace.distance_ring,
+                )? {
+                    workspace.history = true;
+                } else {
+                    crate::metablock::write_uncompressed_meta_block(writer, block)?;
+                }
+                return Ok(Copies::Tracked);
+            }
+            if max >= one_pass::LONG_MAX_DISTANCE {
+                let reset = !core::mem::replace(&mut workspace.history, true);
+                one_pass::write_long(
+                    writer,
+                    input,
+                    start,
+                    reset,
+                    &mut workspace.long_table,
+                    workspace.long_codes.get_or_insert_default(),
+                    &mut workspace.distance_ring,
+                )?;
+            } else {
+                // Windows below the long reach keep copies in the block.
+                write_one_pass_meta_blocks(
+                    writer,
+                    block,
+                    input_base + start,
+                    false,
+                    max,
+                    &mut workspace.one_pass_table,
+                    &mut workspace.distance_ring,
+                )?;
+            }
+            return Ok(Copies::Tracked);
+        }
+
+        if sparse::is_low_compressibility_block(block) {
+            self.write_low_compressibility_meta_blocks(writer, block, workspace.last_byte)?;
+            return Ok(Copies::None);
+        }
+
+        // Tables reset only once a collector runs on them: blocks before
+        // leave them as an earlier stream left them.
+        let reset = !core::mem::replace(&mut workspace.history, true);
+        if self.path == EncoderPath::FastTwoPass {
+            // Binary and text tables differ in size and hash, so the first
+            // block picks one for the stream.
+            if reset {
+                workspace.history_binary = two_pass::looks_binary(block);
+            }
+            let binary = workspace.history_binary;
+            let table = &mut workspace.q1.table;
+            let last_distance = workspace.distance_ring.last();
+            let max = max.min(tune::Q1_LONG_MAX_DISTANCE);
+            return self.write_tokens(
+                writer,
+                input,
+                start,
+                input_base,
+                tune::Q1_DELAYED_SYMBOLS,
+                0,
+                &mut workspace.distance_ring,
+                |sink| {
+                    if binary {
+                        two_pass::collect_long::<
+                            { tune::Q1_LONG_BINARY_TABLE_SIZE },
+                            { tune::Q1_LONG_BINARY_MIN_MATCH },
+                            { tune::Q1_LONG_BINARY_TAIL },
+                        >(
+                            input, start, reset, max, last_distance, table, sink
+                        );
+                    } else {
+                        two_pass::collect_long::<
+                            { tune::Q1_LONG_TABLE_SIZE },
+                            { tune::Q1_LONG_MIN_MATCH },
+                            { tune::Q1_LONG_TAIL },
+                        >(
+                            input, start, reset, max, last_distance, table, sink
+                        );
+                    }
+                },
+            );
+        }
+
+        let ring = &mut workspace.distance_ring;
+        match self.path {
+            EncoderPath::StaticEntropy => {
+                let q2 = &mut workspace.q2;
+                self.write_tokens(
+                    writer,
+                    input,
+                    start,
+                    input_base,
+                    tune::MAX_DELAYED_SYMBOLS,
+                    // Blocks end meta-blocks early, so few of their commands
+                    // say little about whether codes pay off, as one-shot
+                    // medium inputs find.
+                    0,
+                    ring,
+                    |sink| q2::collect_history(input, start, reset, input_base, max, q2, sink),
+                )
+            }
+            EncoderPath::RegularNoSplit => {
+                let q3 = &mut workspace.q3;
+                self.write_tokens(
+                    writer,
+                    input,
+                    start,
+                    input_base,
+                    tune::MAX_DELAYED_SYMBOLS,
+                    0,
+                    ring,
+                    |sink| q3::collect_history(input, start, reset, max, q3, sink),
+                )
+            }
+            EncoderPath::RegularSplit => {
+                let q4 = &mut workspace.q4;
+                self.write_tokens(
+                    writer,
+                    input,
+                    start,
+                    input_base,
+                    tune::Q4_DELAYED_SYMBOLS,
+                    0,
+                    ring,
+                    |sink| q4::collect_history(input, start, reset, input_base, max, q4, sink),
+                )
+            }
+            EncoderPath::ContextModeled => {
+                let q5 = &mut workspace.q5;
+                self.write_tokens(
+                    writer,
+                    input,
+                    start,
+                    input_base,
+                    tune::Q5_DELAYED_SYMBOLS,
+                    0,
+                    ring,
+                    |sink| q5::collect_history(input, start, reset, input_base, max, q5, sink),
+                )
+            }
+            EncoderPath::FastOnePass | EncoderPath::FastTwoPass => {
+                unreachable!("q0 and q1 are handled above")
+            }
+        }
+    }
+
+    /// Writes low-compressibility `input` as literal-only or stored
+    /// meta-blocks. `last_byte` is the byte before it.
+    fn write_low_compressibility_meta_blocks(
+        self,
+        writer: &mut BitWriter,
+        input: &[u8],
+        last_byte: u8,
+    ) -> Result<(), CompressError> {
+        if input.len() < tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(self.quality)] {
+            crate::metablock::write_uncompressed_meta_block(writer, input)?;
+        } else if input.len() >= tune::LOW_COMPRESS_CONTEXT_MIN_INPUT
+            && tune::LOW_COMPRESS_CONTEXT_CODES[usize::from(self.quality)] > 1
+        {
+            let blocks = input.len().div_ceil(tune::LOW_COMPRESS_CONTEXT_BLOCK_SIZE);
+            let mut previous = last_byte;
+            for chunk in input.chunks(input.len().div_ceil(blocks)) {
+                let mark = writer.mark();
+                if !context_literals::write(
+                    writer,
+                    chunk,
+                    previous,
+                    tune::LOW_COMPRESS_CONTEXT_CODES[usize::from(self.quality)],
+                    tune::LOW_COMPRESS_CONTEXT_ALL_PAIRS[usize::from(self.quality)],
+                    tune::LOW_COMPRESS_CONTEXT_SAMPLE[usize::from(self.quality)],
+                )? {
+                    writer.rewind(mark);
+                    crate::metablock::write_uncompressed_meta_block(writer, chunk)?;
+                }
+                previous = chunk[chunk.len() - 1];
+            }
+        } else {
+            // Equal parts, so no short last part pays for its own code.
+            let blocks = input.len().div_ceil(tune::LOW_COMPRESS_LITERAL_BLOCK_SIZE);
+            for chunk in input.chunks(input.len().div_ceil(blocks)) {
+                write_fast_compressed_literal_meta_block(writer, chunk)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the tokens `collect` pushes for `input[start..]` as in
+    /// [`tokens::Writer`], and advances `ring` past their copies.
     #[allow(clippy::too_many_arguments)]
     fn write_tokens(
         self,
         writer: &mut BitWriter,
         input: &[u8],
+        start: usize,
         input_base: usize,
         symbol_limit: usize,
         max_static_commands: usize,
@@ -1013,6 +1299,7 @@ impl EncoderPlan {
         let mut sink = tokens::Writer::new(
             writer,
             input,
+            start,
             input_base,
             self.max_backward_distance,
             symbol_limit,
@@ -1463,7 +1750,7 @@ fn write_fast_compressed_literal_meta_block(
         .iter()
         .zip(&literal_code_map)
         .filter(|&(&count, _)| count != 0)
-        .map(|(&count, code)| count * usize::from(code.len))
+        .map(|(&count, code)| count * usize::from(code.len()))
         .sum();
     write_literals_in_fours(writer, input, &literal_code_map, literal_bits);
     Ok(())
@@ -1548,8 +1835,8 @@ fn write_literals_in_fours(
     const _: () = assert!(4 * FAST_CODE_BITS <= MAX_BITS_PER_OP);
     let code = |byte: u8| {
         let code = codes[usize::from(byte)];
-        debug_assert!(code.len <= FAST_CODE_BITS);
-        (u64::from(code.bits), code.len)
+        debug_assert!(code.len() <= FAST_CODE_BITS);
+        (u64::from(code.bits()), code.len())
     };
     let (chunks, remainder) = input.as_chunks::<4>();
     let remainder_bits = remainder
@@ -2137,9 +2424,9 @@ fn write_complex_prefix_code_lengths(
         let mut bits = 0;
         if single_code != Some(usize::from(symbol)) {
             let code = code_length_code_map[usize::from(symbol)];
-            debug_assert!(code.len != u8::MAX);
-            width = code.len;
-            bits = u64::from(code.bits);
+            debug_assert!(code.len() != u8::MAX);
+            width = code.len();
+            bits = u64::from(code.bits());
         }
         match symbol {
             16 => {
@@ -2309,9 +2596,9 @@ fn write_encoded_code_length_tree(
         let mut bits = 0;
         if single_code != Some(usize::from(symbol)) {
             let code = code_length_code_map[usize::from(symbol)];
-            debug_assert!(code.len != u8::MAX);
-            width = code.len;
-            bits = u64::from(code.bits);
+            debug_assert!(code.len() != u8::MAX);
+            width = code.len();
+            bits = u64::from(code.bits());
         }
         match symbol {
             16 => {
@@ -2839,16 +3126,13 @@ fn command_symbol_for_insert_copy(
 fn static_command_code(symbol: u16) -> Result<DenseSymbolCode, CompressError> {
     let symbol = usize::from(symbol);
     if symbol < 448 {
-        return Ok(DenseSymbolCode {
-            len: 9,
-            bits: reverse_bits_u16(symbol as u16, 9),
-        });
+        return Ok(DenseSymbolCode::new(9, reverse_bits_u16(symbol as u16, 9)));
     }
     if symbol < COMMAND_ALPHABET_SIZE {
-        return Ok(DenseSymbolCode {
-            len: 11,
-            bits: reverse_bits_u16((1792 + symbol - 448) as u16, 11),
-        });
+        return Ok(DenseSymbolCode::new(
+            11,
+            reverse_bits_u16((1792 + symbol - 448) as u16, 11),
+        ));
     }
     Err(BurliError::Format("Brotli command symbol exceeds alphabet"))
 }
@@ -2860,10 +3144,7 @@ fn static_distance_code(symbol: u16) -> Result<DenseSymbolCode, CompressError> {
             "Brotli distance symbol exceeds alphabet",
         ));
     }
-    Ok(DenseSymbolCode {
-        len: 6,
-        bits: reverse_bits_u16(symbol, 6),
-    })
+    Ok(DenseSymbolCode::new(6, reverse_bits_u16(symbol, 6)))
 }
 
 #[cfg(test)]
@@ -2934,16 +3215,30 @@ struct SymbolCode {
     bits: u16,
 }
 
+/// A symbol's prefix code: its length from bit 16, and its bits below.
+/// One `u32`, so a map of them fills with one `memset`. As a pair of
+/// fields, each entry took two stores: the 704 of a command map took 15%
+/// of the time of a 64-byte input.
 #[derive(Clone, Copy, Debug)]
-struct DenseSymbolCode {
-    len: u8,
-    bits: u16,
+struct DenseSymbolCode(u32);
+
+impl DenseSymbolCode {
+    const fn new(len: u8, bits: u16) -> Self {
+        Self((len as u32) << 16 | bits as u32)
+    }
+
+    /// Length of the code in bits, or `u8::MAX` for a missing symbol.
+    const fn len(self) -> u8 {
+        (self.0 >> 16) as u8
+    }
+
+    const fn bits(self) -> u16 {
+        self.0 as u16
+    }
 }
 
-const MISSING_DENSE_SYMBOL_CODE: DenseSymbolCode = DenseSymbolCode {
-    len: u8::MAX,
-    bits: 0,
-};
+/// All ones, so maps of it fill with a `memset`.
+const MISSING_DENSE_SYMBOL_CODE: DenseSymbolCode = DenseSymbolCode(u32::MAX);
 
 fn write_simple_prefix_code_symbols(
     writer: &mut BitWriter,
@@ -2999,22 +3294,22 @@ fn fill_dense_simple_symbol_code_map<const N: usize>(
 ) {
     match symbols.len() {
         1 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 0, bits: 0 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(0, 0);
         }
         2 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 1, bits: 0 };
-            map[usize::from(symbols[1])] = DenseSymbolCode { len: 1, bits: 1 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(1, 0);
+            map[usize::from(symbols[1])] = DenseSymbolCode::new(1, 1);
         }
         3 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 1, bits: 0 };
-            map[usize::from(symbols[1])] = DenseSymbolCode { len: 2, bits: 1 };
-            map[usize::from(symbols[2])] = DenseSymbolCode { len: 2, bits: 3 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(1, 0);
+            map[usize::from(symbols[1])] = DenseSymbolCode::new(2, 1);
+            map[usize::from(symbols[2])] = DenseSymbolCode::new(2, 3);
         }
         4 => {
-            map[usize::from(symbols[0])] = DenseSymbolCode { len: 2, bits: 0 };
-            map[usize::from(symbols[1])] = DenseSymbolCode { len: 2, bits: 2 };
-            map[usize::from(symbols[2])] = DenseSymbolCode { len: 2, bits: 1 };
-            map[usize::from(symbols[3])] = DenseSymbolCode { len: 2, bits: 3 };
+            map[usize::from(symbols[0])] = DenseSymbolCode::new(2, 0);
+            map[usize::from(symbols[1])] = DenseSymbolCode::new(2, 2);
+            map[usize::from(symbols[2])] = DenseSymbolCode::new(2, 1);
+            map[usize::from(symbols[3])] = DenseSymbolCode::new(2, 3);
         }
         _ => unreachable!(),
     }
@@ -3148,7 +3443,7 @@ fn fill_dense_symbol_code_map_from_lengths<const N: usize>(
         let bits = u32::from(code)
             .reverse_bits()
             .wrapping_shr(32 - u32::from(len)) as u16;
-        *entry = DenseSymbolCode { len, bits };
+        *entry = DenseSymbolCode::new(len, bits);
     }
 }
 

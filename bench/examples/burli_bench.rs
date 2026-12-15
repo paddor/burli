@@ -1,6 +1,14 @@
 extern crate libc;
 
-use brotlic_sys::{BrotliDecoderDecompress, BrotliEncoderCompress, BrotliEncoderMaxCompressedSize};
+use brotlic_sys::{
+    BrotliDecoderDecompress, BrotliEncoderCompress, BrotliEncoderCompressStream,
+    BrotliEncoderCreateInstance, BrotliEncoderDestroyInstance, BrotliEncoderHasMoreOutput,
+    BrotliEncoderIsFinished, BrotliEncoderMaxCompressedSize, BrotliEncoderOperation,
+    BrotliEncoderOperation_BROTLI_OPERATION_FINISH, BrotliEncoderOperation_BROTLI_OPERATION_FLUSH,
+    BrotliEncoderOperation_BROTLI_OPERATION_PROCESS, BrotliEncoderParameter_BROTLI_PARAM_LGWIN,
+    BrotliEncoderParameter_BROTLI_PARAM_MODE, BrotliEncoderParameter_BROTLI_PARAM_QUALITY,
+    BrotliEncoderSetParameter, BrotliEncoderState,
+};
 use libc::c_int;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -16,6 +24,9 @@ const MAX_BENCH_QUALITY: u8 = 5;
 const DEFAULT_WINDOW_BITS: u8 = 22;
 const BROTLI_MODE_GENERIC: c_int = 0;
 const BROTLI_DECODER_RESULT_SUCCESS: c_int = 1;
+/// Room the Google stream encoder gets per call, as rust-brotli's writer
+/// buffer.
+const STREAM_OUTPUT_STEP: usize = 4096;
 
 #[derive(Clone, Copy)]
 enum CorpusSet {
@@ -78,6 +89,25 @@ impl BenchInput {
     }
 }
 
+/// How a stream run feeds each input to the codec's streaming encoder.
+#[derive(Clone, Copy)]
+enum StreamMode {
+    /// The whole input in one write, then the end of the stream.
+    Whole,
+    /// Writes of this many bytes, each followed by a flush, as a server
+    /// that sends a body while it is produced.
+    Flush(usize),
+}
+
+impl StreamMode {
+    fn label(self) -> String {
+        match self {
+            Self::Whole => "whole".to_owned(),
+            Self::Flush(chunk) => format!("flush-{}", size_label(chunk)),
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct BenchResult {
     codec: String,
@@ -91,6 +121,9 @@ struct BenchResult {
     decompress_ns: f64,
     input_sha256: String,
     is_small: bool,
+    /// The stream mode, absent for one-shot rows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream: Option<String>,
     timestamp_secs: u64,
 }
 
@@ -409,6 +442,7 @@ struct Args {
     files: Option<HashSet<String>>,
     small_sizes: Vec<usize>,
     small_only: bool,
+    streams: Vec<StreamMode>,
     profile_encode_only: bool,
     profile_decode_only: bool,
     q0_store_stats: bool,
@@ -437,31 +471,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(cache)
     };
 
+    let modes: Vec<Option<StreamMode>> = if args.streams.is_empty() {
+        vec![None]
+    } else {
+        args.streams.iter().copied().map(Some).collect()
+    };
     for codec in args.impls {
         for quality in &args.qualities {
-            for input in &inputs {
-                if args.profile_encode_only {
-                    profile_encode_only(&codec, input, *quality, args.bench)?;
-                    continue;
-                }
-                if args.profile_decode_only {
-                    profile_decode_only(&codec, input, *quality, args.bench)?;
-                    continue;
-                }
-                match bench_codec(&codec, input, *quality, args.bench) {
-                    Ok(Some(result)) => {
-                        append_result(cache.as_deref().unwrap(), &result)?;
-                        println!(
-                            "{} q{} {}: {} -> {} bytes",
-                            result.codec,
-                            result.quality,
-                            result.input,
-                            result.input_size,
-                            result.compressed_size
-                        );
+            for &stream in &modes {
+                for input in &inputs {
+                    if args.profile_encode_only {
+                        profile_encode_only(&codec, input, *quality, stream, args.bench)?;
+                        continue;
                     }
-                    Ok(None) => {}
-                    Err(error) => eprintln!("skip {codec} q{quality} {}: {error}", input.name),
+                    if args.profile_decode_only {
+                        profile_decode_only(&codec, input, *quality, stream, args.bench)?;
+                        continue;
+                    }
+                    match bench_codec(&codec, input, *quality, stream, args.bench) {
+                        Ok(Some(result)) => {
+                            append_result(cache.as_deref().unwrap(), &result)?;
+                            println!(
+                                "{} q{} {}: {} -> {} bytes",
+                                result.codec,
+                                result.quality,
+                                run_name(input, stream),
+                                result.input_size,
+                                result.compressed_size
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(error) => eprintln!(
+                            "skip {codec} q{quality} {}: {error}",
+                            run_name(input, stream)
+                        ),
+                    }
                 }
             }
         }
@@ -482,6 +526,7 @@ fn parse_args() -> Result<Args, Box<dyn std::error::Error>> {
         files: None,
         small_sizes: SMALL_SIZES.to_vec(),
         small_only: false,
+        streams: Vec::new(),
         profile_encode_only: false,
         profile_decode_only: false,
         q0_store_stats: false,
@@ -525,6 +570,10 @@ fn parse_args() -> Result<Args, Box<dyn std::error::Error>> {
                 args.small_sizes = parse_size_list(&value)?;
             }
             "--small-only" => args.small_only = true,
+            "--stream" => {
+                let value = iter.next().ok_or("--stream needs value")?;
+                args.streams = parse_stream_list(&value)?;
+            }
             "--chart-small-only" | "--small-chart-only" => {
                 args.small_only = true;
                 args.corpus = CorpusSelection::Silesia;
@@ -579,7 +628,7 @@ fn print_help() {
     println!(
         "Usage: burli_bench [--impl burli|rust-brotli|mbrotli|google-brotli|google-brotli-burli|google-brotli-rust-brotli|google-brotli-mbrotli|all] \
          [--qualities LIST] [--corpus web|silesia|all] [--files LIST] \
-         [--small-only] [--chart-small-only] [--small-sizes LIST] [--quick] \
+         [--small-only] [--chart-small-only] [--small-sizes LIST] [--stream LIST] [--quick] \
          [--target-ms N] [--target-ns N] [--rounds N] [--warmup N] \
          [--q0-store-stats]"
     );
@@ -644,6 +693,30 @@ fn parse_quality_list(value: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>
         qualities.push(quality);
     }
     Ok(qualities)
+}
+
+/// Parses `whole` and write sizes such as `16k` or `1m`.
+fn parse_stream_list(value: &str) -> Result<Vec<StreamMode>, Box<dyn std::error::Error>> {
+    value
+        .split(',')
+        .map(|item| {
+            if item == "whole" {
+                return Ok(StreamMode::Whole);
+            }
+            let (digits, unit) = match item.as_bytes().last() {
+                Some(b'k') => (&item[..item.len() - 1], 1024),
+                Some(b'm') => (&item[..item.len() - 1], 1024 * 1024),
+                _ => (item, 1),
+            };
+            let chunk = digits
+                .parse::<usize>()
+                .ok()
+                .and_then(|digits| digits.checked_mul(unit))
+                .filter(|&chunk| chunk != 0)
+                .ok_or_else(|| format!("bad stream write size: {item}"))?;
+            Ok(StreamMode::Flush(chunk))
+        })
+        .collect()
 }
 
 fn parse_corpus_selection(value: &str) -> Result<CorpusSelection, Box<dyn std::error::Error>> {
@@ -833,18 +906,19 @@ fn profile_encode_only(
     codec: &str,
     input: &BenchInput,
     quality: u8,
+    stream: Option<StreamMode>,
     bench: BenchConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let slices = input.slices();
-    let frames = compress_slices(codec, &slices, quality)?;
-    verify_decodes(codec, &frames, &slices, &input.name)?;
-    let compress_ns = bench_compress(codec, &slices, quality, bench)?;
+    let frames = compress_slices(codec, &slices, quality, stream)?;
+    verify_decodes(codec, &frames, &slices, &run_name(input, stream))?;
+    let compress_ns = bench_compress(codec, &slices, quality, stream, bench)?;
     let mbs = input.data.len() as f64 / compress_ns * 1000.0;
     println!(
         "{} q{} {}: {} -> {} bytes, encode {:.1} MB/s",
         codec,
         quality,
-        input.name,
+        run_name(input, stream),
         input.data.len(),
         frames.iter().map(Vec::len).sum::<usize>(),
         mbs
@@ -893,18 +967,19 @@ fn profile_decode_only(
     codec: &str,
     input: &BenchInput,
     quality: u8,
+    stream: Option<StreamMode>,
     bench: BenchConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let slices = input.slices();
-    let frames = compress_slices(codec, &slices, quality)?;
-    verify_decodes(codec, &frames, &slices, &input.name)?;
+    let frames = compress_slices(codec, &slices, quality, stream)?;
+    verify_decodes(codec, &frames, &slices, &run_name(input, stream))?;
     let decompress_ns = bench_decompress(codec, &frames, &slices, bench)?;
     let mbs = input.data.len() as f64 / decompress_ns * 1000.0;
     println!(
         "{} q{} {}: {} <- {} bytes, decode {:.1} MB/s",
         codec,
         quality,
-        input.name,
+        run_name(input, stream),
         input.data.len(),
         frames.iter().map(Vec::len).sum::<usize>(),
         mbs
@@ -916,17 +991,18 @@ fn bench_codec(
     codec: &str,
     input: &BenchInput,
     quality: u8,
+    stream: Option<StreamMode>,
     bench: BenchConfig,
 ) -> Result<Option<BenchResult>, Box<dyn std::error::Error>> {
     let slices = input.slices();
-    let frames = match compress_slices(codec, &slices, quality) {
+    let frames = match compress_slices(codec, &slices, quality, stream) {
         Ok(frames) => frames,
         Err(error) if is_unsupported_burli(error.as_ref()) => return Ok(None),
         Err(error) => return Err(error),
     };
-    verify_decodes(codec, &frames, &slices, &input.name)?;
+    verify_decodes(codec, &frames, &slices, &run_name(input, stream))?;
 
-    let compress_ns = bench_compress(codec, &slices, quality, bench)?;
+    let compress_ns = bench_compress(codec, &slices, quality, stream, bench)?;
 
     let decompress_ns = bench_decompress(codec, &frames, &slices, bench)?;
 
@@ -945,6 +1021,7 @@ fn bench_codec(
         decompress_ns,
         input_sha256: input.sha256.clone(),
         is_small: input.is_small,
+        stream: stream.map(StreamMode::label),
         timestamp_secs: now_secs(),
     }))
 }
@@ -985,10 +1062,11 @@ fn compress_slices(
     codec: &str,
     slices: &[&[u8]],
     quality: u8,
+    stream: Option<StreamMode>,
 ) -> Result<Vec<Vec<u8>>, Box<dyn std::error::Error>> {
     slices
         .iter()
-        .map(|slice| compress_codec(codec, slice, quality))
+        .map(|slice| compress_codec(codec, slice, quality, stream))
         .collect()
 }
 
@@ -996,7 +1074,11 @@ fn compress_codec(
     codec: &str,
     input: &[u8],
     quality: u8,
+    stream: Option<StreamMode>,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    if let Some(mode) = stream {
+        return stream_compressor(codec)?(input, quality, mode);
+    }
     match codec {
         "burli" => burli_compress(input, quality).map_err(Into::into),
         "google-brotli" => google_brotli_compress(input, quality),
@@ -1014,8 +1096,15 @@ fn bench_compress(
     codec: &str,
     slices: &[&[u8]],
     quality: u8,
+    stream: Option<StreamMode>,
     bench: BenchConfig,
 ) -> Result<f64, Box<dyn std::error::Error>> {
+    if let Some(mode) = stream {
+        let compress = stream_compressor(codec)?;
+        return Ok(time_passes(bench, slices, |slice| {
+            compress(slice, quality, mode)
+        }));
+    }
     match codec {
         "burli" => Ok(time_passes(bench, slices, |slice| {
             burli_compress(slice, quality)
@@ -1157,6 +1246,190 @@ fn mbrotli_decompress(input: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error
     Ok(decompressor.decompress(input)?)
 }
 
+type StreamCompress = fn(&[u8], u8, StreamMode) -> Result<Vec<u8>, Box<dyn std::error::Error>>;
+
+/// The streaming encoder of `codec`. The `google-brotli-*` impls encode
+/// as `google-brotli` does.
+fn stream_compressor(codec: &str) -> Result<StreamCompress, Box<dyn std::error::Error>> {
+    match codec {
+        "burli" => Ok(burli_stream_compress),
+        "google-brotli"
+        | "google-brotli-burli"
+        | "google-brotli-mbrotli"
+        | "google-brotli-rust-brotli" => Ok(google_brotli_stream_compress),
+        "rust-brotli" => Ok(rust_brotli_stream_compress),
+        "mbrotli" => Ok(mbrotli_stream_compress),
+        other => Err(format!("unknown impl: {other}").into()),
+    }
+}
+
+/// Writes `input` to `encoder` as `mode` says. The caller ends the stream.
+fn write_stream(encoder: &mut impl Write, input: &[u8], mode: StreamMode) -> std::io::Result<()> {
+    match mode {
+        StreamMode::Whole => encoder.write_all(input),
+        StreamMode::Flush(chunk) => {
+            for part in input.chunks(chunk) {
+                encoder.write_all(part)?;
+                encoder.flush()?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn burli_stream_compress(
+    input: &[u8],
+    quality: u8,
+    mode: StreamMode,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut encoder = burli::StreamEncoder::new(Vec::new(), quality)?;
+    write_stream(&mut encoder, input, mode)?;
+    Ok(encoder.finish()?)
+}
+
+fn rust_brotli_stream_compress(
+    input: &[u8],
+    quality: u8,
+    mode: StreamMode,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut writer = rust_brotli::CompressorWriter::new(
+        Vec::new(),
+        4096,
+        u32::from(quality),
+        u32::from(DEFAULT_WINDOW_BITS),
+    );
+    write_stream(&mut writer, input, mode)?;
+    Ok(writer.into_inner())
+}
+
+fn mbrotli_stream_compress(
+    input: &[u8],
+    quality: u8,
+    mode: StreamMode,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let config = mbrotli::EncoderConfig::default()
+        .with_quality(mbrotli::Quality::try_from(quality)?)
+        .with_window(mbrotli::Window::standard(DEFAULT_WINDOW_BITS)?);
+    let mut compressor = mbrotli::Compressor::new(config)?;
+    // The size stays unknown, as for a body sent while it is produced.
+    let mut writer = compressor.writer(Vec::new(), mbrotli::StreamConfig::default())?;
+    write_stream(&mut writer, input, mode)?;
+    Ok(writer
+        .finish()
+        .map_err(mbrotli::io::FinishError::into_error)?)
+}
+
+fn google_brotli_stream_compress(
+    input: &[u8],
+    quality: u8,
+    mode: StreamMode,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let state = unsafe { BrotliEncoderCreateInstance(None, None, std::ptr::null_mut()) };
+    if state.is_null() {
+        return Err("google-brotli encoder allocation failed".into());
+    }
+    let result = google_brotli_stream(state, input, quality, mode);
+    unsafe { BrotliEncoderDestroyInstance(state) };
+    result
+}
+
+fn google_brotli_stream(
+    state: *mut BrotliEncoderState,
+    input: &[u8],
+    quality: u8,
+    mode: StreamMode,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let params = [
+        (
+            BrotliEncoderParameter_BROTLI_PARAM_QUALITY,
+            u32::from(quality),
+        ),
+        (
+            BrotliEncoderParameter_BROTLI_PARAM_LGWIN,
+            u32::from(DEFAULT_WINDOW_BITS),
+        ),
+        (
+            BrotliEncoderParameter_BROTLI_PARAM_MODE,
+            BROTLI_MODE_GENERIC as u32,
+        ),
+    ];
+    for (param, value) in params {
+        if unsafe { BrotliEncoderSetParameter(state, param, value) } == 0 {
+            return Err("google-brotli rejected an encoder parameter".into());
+        }
+    }
+    let mut output = Vec::new();
+    match mode {
+        StreamMode::Whole => google_brotli_stream_op(
+            state,
+            BrotliEncoderOperation_BROTLI_OPERATION_PROCESS,
+            input,
+            &mut output,
+        )?,
+        StreamMode::Flush(chunk) => {
+            for part in input.chunks(chunk) {
+                google_brotli_stream_op(
+                    state,
+                    BrotliEncoderOperation_BROTLI_OPERATION_FLUSH,
+                    part,
+                    &mut output,
+                )?;
+            }
+        }
+    }
+    google_brotli_stream_op(
+        state,
+        BrotliEncoderOperation_BROTLI_OPERATION_FINISH,
+        &[],
+        &mut output,
+    )?;
+    Ok(output)
+}
+
+/// Runs `op` on `input` until the encoder has taken all of it and emitted
+/// its output, or for a finish until the stream has ended, appending the
+/// output to `output`.
+fn google_brotli_stream_op(
+    state: *mut BrotliEncoderState,
+    op: BrotliEncoderOperation,
+    input: &[u8],
+    output: &mut Vec<u8>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut available_in = input.len();
+    let mut next_in = input.as_ptr();
+    loop {
+        output.reserve(STREAM_OUTPUT_STEP);
+        let spare = output.capacity() - output.len();
+        let mut available_out = spare;
+        // C writes at most `spare` bytes here, into the spare capacity.
+        let mut next_out = unsafe { output.as_mut_ptr().add(output.len()) };
+        let ok = unsafe {
+            BrotliEncoderCompressStream(
+                state,
+                op,
+                &mut available_in,
+                &mut next_in,
+                &mut available_out,
+                &mut next_out,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err("google-brotli stream compression failed".into());
+        }
+        // C initialized every byte it wrote.
+        unsafe { output.set_len(output.len() + spare - available_out) };
+        let done = if op == BrotliEncoderOperation_BROTLI_OPERATION_FINISH {
+            unsafe { BrotliEncoderIsFinished(state) != 0 }
+        } else {
+            available_in == 0 && unsafe { BrotliEncoderHasMoreOutput(state) } == 0
+        };
+        if done {
+            return Ok(());
+        }
+    }
+}
+
 /// Times passes that call `f` on every item of `items` in turn.
 fn time_passes<T, R>(bench: BenchConfig, items: &[T], mut f: impl FnMut(&T) -> R) -> f64 {
     bench_loop(bench, || {
@@ -1199,7 +1472,14 @@ fn cpu_nanos() -> u64 {
 }
 
 fn append_result(cache: &Path, result: &BenchResult) -> Result<(), Box<dyn std::error::Error>> {
-    let path = cache.join(format!("{}.jsonl", result.codec.replace([' ', '-'], "_")));
+    // Stream rows go apart, so the charts' one-shot rows stay as they are.
+    let dir = if result.stream.is_some() {
+        cache.join("stream")
+    } else {
+        cache.to_path_buf()
+    };
+    fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{}.jsonl", result.codec.replace([' ', '-'], "_")));
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     serde_json::to_writer(&mut file, result)?;
     writeln!(file)?;
@@ -1212,6 +1492,14 @@ fn cache_root() -> Result<PathBuf, Box<dyn std::error::Error>> {
     }
     let home = std::env::var_os("HOME").ok_or("HOME not set")?;
     Ok(PathBuf::from(home).join(".cache").join("burli"))
+}
+
+/// The input's name, with the stream mode after it for stream runs.
+fn run_name(input: &BenchInput, stream: Option<StreamMode>) -> String {
+    match stream {
+        Some(mode) => format!("{} {}", input.name, mode.label()),
+        None => input.name.clone(),
+    }
 }
 
 fn sha256_hex(data: &[u8]) -> String {

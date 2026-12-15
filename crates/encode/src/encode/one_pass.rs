@@ -106,7 +106,7 @@ fn write_with_stack_table<const TABLE_SIZE: usize, C: Code>(
     input: &[u8],
     ring: &mut DistanceRing,
 ) -> Result<bool, CompressError> {
-    write_with::<TABLE_SIZE, C>(writer, input, &mut [0; TABLE_SIZE], ring)
+    write_with::<u16, TABLE_SIZE, C>(writer, input, &mut [0; TABLE_SIZE], ring)
 }
 
 /// [`write_with`] on [`HEAP_TABLE_SIZE`] entries of `table`.
@@ -120,16 +120,16 @@ fn write_with_heap_table<C: Code>(
     let table = reset_table(table, HEAP_TABLE_SIZE, 0)
         .try_into()
         .expect("table of HEAP_TABLE_SIZE entries");
-    write_with::<HEAP_TABLE_SIZE, C>(writer, input, table, ring)
+    write_with::<u16, HEAP_TABLE_SIZE, C>(writer, input, table, ring)
 }
 
 /// [`write`] with a hash table of `TABLE_SIZE` entries and the fixed code
 /// `C`, whose tables then sit at a constant address.
 #[inline(always)]
-fn write_with<const TABLE_SIZE: usize, C: Code>(
+fn write_with<E: Entry, const TABLE_SIZE: usize, C: Code>(
     writer: &mut BitWriter,
     input: &[u8],
-    table: &mut [u16; TABLE_SIZE],
+    table: &mut [E; TABLE_SIZE],
     ring: &mut DistanceRing,
 ) -> Result<bool, CompressError> {
     let mark = writer.mark();
@@ -153,30 +153,83 @@ fn write_with<const TABLE_SIZE: usize, C: Code>(
     Ok(fits)
 }
 
-/// Writes long `input` as meta-blocks of [`LONG_BLOCK`] bytes, and advances
-/// `ring` past their copies. Copies reach into earlier meta-blocks, up to
-/// [`LONG_MAX_DISTANCE`] back, which the window must allow. Each block takes
-/// command and distance codes for the counts of the block before. Blocks
-/// that look incompressible take a literal-only meta-block when a code
-/// from a sample of them saves enough, and are stored otherwise, as are
-/// blocks that do not shrink.
-pub(super) fn write_long(
+/// Writes a stream's first block, `input` of up to [`MAX_INPUT`] bytes, as
+/// [`write`] does, with a fixed code for its size, but hashes into the
+/// table of [`write_long`]. The stream's next blocks go on from that table
+/// and fresh `codes`. A short block takes less than the codes of
+/// `write_long` cost to write. Returns `false` with nothing written when
+/// its commands would take more bytes than `input`, so the caller can
+/// store it instead.
+#[cfg(feature = "std")]
+pub(super) fn write_first(
     writer: &mut BitWriter,
     input: &[u8],
     table: &mut Vec<u32>,
+    codes: &mut LongCodes,
     ring: &mut DistanceRing,
-) -> Result<(), CompressError> {
-    let table: &mut [u32; LONG_TABLE_SIZE] = super::reset_table(table, LONG_TABLE_SIZE, 0)
+) -> Result<bool, CompressError> {
+    debug_assert!(input.len() <= MAX_INPUT);
+    codes.fresh = true;
+    let table: &mut [u32; LONG_TABLE_SIZE] = reset_table(table, LONG_TABLE_SIZE, 0)
         .try_into()
         .expect("table of LONG_TABLE_SIZE entries");
-    // Counts of the block before, unless `fresh`.
-    let mut previous = Counts::default();
-    let mut fresh = true;
+    // The codes of `write` by input size.
+    match input.len() {
+        0..=4096 => write_with::<u32, LONG_TABLE_SIZE, Flat>(writer, input, table, ring),
+        4097..=16384 => write_with::<u32, LONG_TABLE_SIZE, Short>(writer, input, table, ring),
+        _ => write_with::<u32, LONG_TABLE_SIZE, Long>(writer, input, table, ring),
+    }
+}
+
+/// What [`write_long`] carries from one call to the next: the counts of the
+/// last block, whose codes the next block takes.
+#[derive(Clone, Debug)]
+pub(super) struct LongCodes {
+    /// Counts of the block before, unless `fresh`.
+    previous: Counts,
+    fresh: bool,
+}
+
+impl Default for LongCodes {
+    fn default() -> Self {
+        Self {
+            previous: Counts::default(),
+            fresh: true,
+        }
+    }
+}
+
+/// Writes long `input[from..]` as meta-blocks of [`LONG_BLOCK`] bytes, and
+/// advances `ring` past their copies. Copies reach into earlier meta-blocks
+/// and `input[..from]`, up to [`LONG_MAX_DISTANCE`] back, which the window
+/// must allow. The table and `codes` carry over from the calls before
+/// unless `reset`. Each block takes command and distance codes for the
+/// counts of the block before. Blocks that look incompressible take a
+/// literal-only meta-block when a code from a sample of them saves enough,
+/// and are stored otherwise, as are blocks that do not shrink.
+pub(super) fn write_long(
+    writer: &mut BitWriter,
+    input: &[u8],
+    from: usize,
+    reset: bool,
+    table: &mut Vec<u32>,
+    codes: &mut LongCodes,
+    ring: &mut DistanceRing,
+) -> Result<(), CompressError> {
+    if reset || table.len() != LONG_TABLE_SIZE {
+        super::reset_table(table, LONG_TABLE_SIZE, 0);
+        codes.fresh = true;
+    }
+    let table: &mut [u32; LONG_TABLE_SIZE] = table
+        .as_mut_slice()
+        .try_into()
+        .expect("table of LONG_TABLE_SIZE entries");
+    let LongCodes { previous, fresh } = codes;
     let mut current = Counts::default();
     // Where the blocks to store from here on start, so they go out as one
     // meta-block.
     let mut stored_start = None;
-    let mut start = 0;
+    let mut start = from;
     while start < input.len() {
         let end = (start + LONG_BLOCK).min(input.len());
         let block = &input[start..end];
@@ -197,7 +250,7 @@ pub(super) fn write_long(
                 write_meta_block_len(writer, block.len())?;
                 write_block_and_context_header(writer)?;
                 let literals = write_sampled_literal_code(writer, block)?;
-                let code = if fresh { &INITIAL_COUNTS } else { &previous }.write_codes(writer)?;
+                let code = if *fresh { &INITIAL_COUNTS } else { &*previous }.write_codes(writer)?;
                 current = Counts::default();
                 write_long_block(
                     writer,
@@ -217,12 +270,12 @@ pub(super) fn write_long(
         };
         if stored {
             stored_start.get_or_insert(start);
-            fresh = true;
+            *fresh = true;
         } else if low {
-            fresh = true;
+            *fresh = true;
         } else {
-            core::mem::swap(&mut previous, &mut current);
-            fresh = false;
+            core::mem::swap(previous, &mut current);
+            *fresh = false;
         }
         start = end;
     }
@@ -1009,7 +1062,10 @@ mod tests {
         write_long(
             &mut writer,
             &skewed,
+            0,
+            true,
             &mut Vec::new(),
+            &mut LongCodes::default(),
             &mut DistanceRing::default(),
         )
         .unwrap();
@@ -1022,7 +1078,10 @@ mod tests {
         write_long(
             &mut writer,
             &uniform,
+            0,
+            true,
             &mut Vec::new(),
+            &mut LongCodes::default(),
             &mut DistanceRing::default(),
         )
         .unwrap();

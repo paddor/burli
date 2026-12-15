@@ -246,11 +246,30 @@ code-length tree.
 
 ## Streaming
 
-`StreamEncoder` buffers input until the configured block size and writes each
-chunk as a meta-block. It keeps the encoder workspace and bit writer across
-writes. `finish` flushes buffered input, writes the final empty meta-block, and
+`StreamEncoder` buffers input until the configured block size, 1 MiB by
+default, and encodes each block when it fills, on `flush`, and at the end of
+the stream. Blocks of 1 MiB cost fewer codes than blocks of 64 KiB: q0 long
+streams encode up to 13% faster with them, and q1 up to 5%. It keeps the
+encoder workspace and bit writer across writes.
+`finish` encodes buffered input, writes the final empty meta-block, and
 returns the wrapped writer. `reset` does the same, then starts the next stream
 into a new writer with the same workspace and buffers.
+
+Blocks copy from the stream before them, as one-shot meta-blocks copy from
+earlier input. The encoder keeps the encoded input in a window buffer ahead of
+the buffered block, and each quality has a history matcher whose hash tables
+carry over from block to block: q0 the long one-pass matcher, q1 the long
+two-pass matcher, and q2 to q5 their large-input matchers with fixed table
+sizes. Tables start empty with each stream. Once the window holds more than
+two Brotli windows of encoded input, the encoder drops the front, keeping at
+least one window, and moves the table positions back by as much. Drops come
+in multiples of 256 KiB, as q0 entries keep only the low 18 bits of their
+positions. Each byte then moves about once. A stream that ends within its
+first block takes the one-shot path, with the table sizes and small-input
+paths of its length. At q0, a first block that a flush cuts short takes the
+fixed codes that one-shot input of its length takes, as codes from counts
+cost more to write than a short block saves, and hashes into the long
+matcher's table for the blocks after it.
 
 `PushDecoder` decodes in steps from the input it has taken: the stream
 header, each meta-block header, stored and metadata bytes, and each

@@ -83,48 +83,60 @@ pub(super) fn collect(
     sink: &mut impl Sink,
 ) {
     if input.len() <= tune::Q5_TINY_INPUT_MAX {
-        collect_with_params::<8, 4, 4, 4, false, 1>(
+        collect_with_params::<8, 4, 4, 4, false, 1, false>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
             sink,
         );
     } else if input.len() <= tune::Q5_SMALL_INPUT_MAX {
-        collect_with_params::<13, 3, 4, 4, true, 1>(
+        collect_with_params::<13, 3, 4, 4, true, 1, false>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
             sink,
         );
     } else if input.len() <= tune::Q5_MEDIUM_INPUT_MAX {
-        collect_with_params::<15, 3, 4, 4, true, 1>(
+        collect_with_params::<15, 3, 4, 4, true, 1, false>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
             sink,
         );
     } else if input.len() <= tune::Q5_SMALL_MEDIUM_INPUT_MAX {
-        collect_with_params::<13, 3, 4, 4, true, 1>(
+        collect_with_params::<13, 3, 4, 4, true, 1, false>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
             sink,
         );
     } else if input.len() >= tune::Q5_LARGE_INPUT_MIN {
-        collect_with_params::<15, 4, 5, 8, true, 1>(
+        collect_with_params::<15, 4, 5, 8, true, 1, false>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
             sink,
         );
     } else {
-        collect_with_params::<14, 3, 4, 4, false, 1>(
+        collect_with_params::<14, 3, 4, 4, false, 1, false>(
             input,
+            0,
+            true,
             input_base,
             max_backward_distance,
             workspace,
@@ -133,6 +145,69 @@ pub(super) fn collect(
     }
 }
 
+/// Collects `input[start..]` as [`collect`] does for inputs of a few
+/// hundred KiB, and as for large inputs once the stream before the block
+/// holds [`tune::Q5_LARGE_INPUT_MIN`] bytes. Copies may reach back into
+/// `input[..start]`, which starts `input_base` bytes into the stream.
+/// The tables carry the positions of the calls before, unless `reset`
+/// or their size changes, so the stream encoder calls this for each
+/// block of its window. Unlike [`collect`] for those inputs, it skips
+/// the dictionary after a match, which costs streams little and saves
+/// 10% of their time.
+#[cfg(feature = "std")]
+pub(super) fn collect_history(
+    input: &[u8],
+    start: usize,
+    reset: bool,
+    input_base: usize,
+    max_backward_distance: usize,
+    workspace: &mut Workspace,
+    sink: &mut impl Sink,
+) {
+    if input_base + start >= tune::Q5_LARGE_INPUT_MIN {
+        collect_with_params::<15, 4, 5, 8, true, 1, true>(
+            input,
+            start,
+            reset,
+            input_base,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
+    } else {
+        collect_with_params::<14, 3, 4, 4, true, 1, true>(
+            input,
+            start,
+            reset,
+            input_base,
+            max_backward_distance,
+            workspace,
+            sink,
+        );
+    }
+}
+
+#[cfg(feature = "std")]
+impl Workspace {
+    /// Moves the positions in the buckets `shift` bytes toward the start,
+    /// as the stream encoder drops that many bytes of its window. Entries
+    /// of dropped positions go empty.
+    pub(super) fn rebase(&mut self, shift: u32) {
+        for entry in &mut self.buckets {
+            if *entry == NO_POSITION || *entry < shift {
+                *entry = NO_POSITION;
+            } else {
+                *entry -= shift;
+            }
+        }
+    }
+}
+
+/// Collects `input[start..]` into `sink`, for [`collect`] with `HISTORY`
+/// false and for [`collect_history`] with it true. One-shot calls get
+/// their own copy with `start` 0 and `reset`, which the compiler folds
+/// into the match loop. Shared with streams, the copy for large inputs
+/// kept bounds checks there that took 13% more instructions.
 fn collect_with_params<
     const BUCKET_BITS: usize,
     const BLOCK_BITS: usize,
@@ -140,28 +215,43 @@ fn collect_with_params<
     const HASH_READ_LEN: usize,
     const SKIP_DICT_AFTER_MATCH: bool,
     const SPARSE_SKIP_MULTIPLIER: usize,
+    const HISTORY: bool,
 >(
     input: &[u8],
+    start: usize,
+    reset: bool,
     input_base: usize,
     max_backward_distance: usize,
     workspace: &mut Workspace,
     sink: &mut impl Sink,
 ) {
-    if input.len() < HASH_READ_LEN {
-        sink.push_tail(0, input.len());
+    debug_assert!(HISTORY || (start == 0 && reset));
+    let (start, reset) = if HISTORY { (start, reset) } else { (0, true) };
+    if input.len() - start < HASH_READ_LEN {
+        if reset {
+            // The tables go unused, but must not carry stale positions into
+            // the next call: a size mismatch resets them there.
+            workspace.counts.clear();
+        }
+        sink.push_tail(start, input.len());
         return;
     }
 
     let bucket_size = 1 << BUCKET_BITS;
     let block_size = 1 << BLOCK_BITS;
-    workspace.reset_tables(bucket_size, block_size);
+    if reset
+        || workspace.counts.len() != bucket_size
+        || workspace.buckets.len() != bucket_size * block_size
+    {
+        workspace.reset_tables(bucket_size, block_size);
+    }
     let (counts, buckets) = (&mut workspace.counts, &mut workspace.buckets);
-    let mut pos = 0_usize;
-    let mut insert_start = 0_usize;
+    let mut pos = start;
+    let mut insert_start = start;
     let mut dist_cache = workspace.dist_cache;
     let pos_end = input.len();
     let store_end = input.len().saturating_sub(HASH_READ_LEN - 1);
-    let mut apply_sparse_search = SPARSE_SEARCH_WINDOW;
+    let mut apply_sparse_search = start + SPARSE_SEARCH_WINDOW;
 
     while pos + HASH_READ_LEN <= pos_end {
         let max_len = pos_end - pos;
