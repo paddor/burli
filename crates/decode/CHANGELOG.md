@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-15
+
+- Update `burli-core` to `0.3.4`.
+
 ## [0.3.7] - 2026-12-12
 
 - Add `Decompressor::heap_size`.

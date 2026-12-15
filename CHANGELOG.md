@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-15
+
 - `StreamEncoder` blocks copy from the input before them, up to the window
   size back, as one-shot meta-blocks do. Each block used to start with empty
   match tables. On web assets, JSON API responses, and Silesia files of
@@ -34,6 +36,7 @@
   or flushed after each write of a given size. `stream.svg` charts them.
 - Add a fuzz target that decodes against Google's C decoder. Burli must
   accept what C accepts, with the same output, and refuse what C refuses.
+- Bump the JSR/WASM package to `0.3.10`.
 
 ## [0.3.9] - 2026-12-12
 
