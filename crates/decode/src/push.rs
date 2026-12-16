@@ -5,7 +5,9 @@ use alloc::vec::Vec;
 use burli_core::{BurliError, DecompressError, bits::BitReader};
 
 use crate::compressed::DistanceRing;
-use crate::compressed::incremental::{END_OF_INPUT, MetaBlock, Step, is_end_of_input};
+use crate::compressed::incremental::{
+    END_OF_INPUT, MetaBlock, Step, check_output_limit, is_end_of_input,
+};
 use crate::stored::{self, MetaBlockHeader};
 use crate::{Options, RawDictionary};
 
@@ -38,7 +40,7 @@ pub struct PushDecoder {
     /// Decoded history and output not yet written.
     output: Vec<u8>,
     /// Decoded bytes dropped from the front of `output`.
-    output_base: usize,
+    output_base: u64,
     /// Bytes of `output` written to the caller.
     written: usize,
     /// Bytes of `output` decoded.
@@ -267,7 +269,7 @@ impl PushDecoder {
             return;
         }
         self.output.drain(..drop);
-        self.output_base += drop;
+        self.output_base += drop as u64;
         self.written -= drop;
         self.decoded -= drop;
     }
@@ -275,7 +277,7 @@ impl PushDecoder {
     /// Frees the history of a finished stream once all of it is written.
     fn release_output(&mut self) {
         if self.written == self.decoded && !self.output.is_empty() {
-            self.output_base += self.output.len();
+            self.output_base += self.output.len() as u64;
             self.output = Vec::new();
             self.written = 0;
             self.decoded = 0;
@@ -329,14 +331,11 @@ impl PushDecoder {
                         let needed = output
                             .len()
                             .checked_add(len)
-                            .and_then(|needed| needed.checked_add(*output_base))
                             .ok_or(BurliError::Format("Brotli output length overflow"))?;
-                        if needed > *max_output_size {
-                            return Err(BurliError::OutputLimitExceeded {
-                                limit: *max_output_size,
-                                needed,
-                            });
-                        }
+                        check_output_limit(
+                            output_base.saturating_add(needed as u64),
+                            *max_output_size,
+                        )?;
                         reader.read_zero_padding_to_byte()?;
                         output.reserve(len);
                         *state = State::Uncompressed { remaining: len };

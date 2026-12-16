@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `PushDecoder`, `StreamDecoder` and `validate` decode streams of more than
+  4 GiB on 32-bit targets such as wasm32. They counted the output in a
+  `usize` and failed with "Brotli output length overflow" at 4 GiB. The
+  default output limit, `usize::MAX`, means no limit.
 - `StreamEncoder` encodes streams of more than 4 GiB on 32-bit targets such
   as wasm32. It kept where its window starts in the stream as a `usize` and
   failed with "Brotli input overflow" at 4 GiB. Past 32 MiB, it now folds

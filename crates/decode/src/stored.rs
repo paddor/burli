@@ -181,9 +181,10 @@ pub(crate) fn validate(input: &[u8]) -> Result<(), DecompressError> {
         if output.len() > MAX_META_BLOCK_SIZE {
             let keep_from = output.len() - window_size;
             output.drain(..keep_from);
-            output_base = output_base
-                .checked_add(keep_from)
-                .ok_or(BurliError::Format("Brotli output length overflow"))?;
+            // Copies reach at most a window back, so the base counts output
+            // up to a window back. It then fits a `usize` on any stream, as
+            // past 4 GiB on 32-bit targets.
+            output_base = (output_base + keep_from).min(window_size);
         }
     }
 }
