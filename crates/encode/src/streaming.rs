@@ -33,7 +33,8 @@ pub struct StreamEncoder<W> {
     /// from `start` on.
     window: Vec<u8>,
     start: usize,
-    /// Where `window` starts in the stream.
+    /// Where `window` starts in the stream, folded by
+    /// [`fold_base`](crate::encode::fold_base) past 32 MiB.
     window_base: usize,
     pending_output: Vec<u8>,
     pending_pos: usize,
@@ -215,7 +216,7 @@ impl<W: Write> StreamEncoder<W> {
         }
         self.window.drain(..shift);
         self.start -= shift;
-        self.window_base += shift;
+        self.window_base = crate::encode::fold_base(self.window_base + shift);
         self.workspace.rebase_history(shift);
     }
 
@@ -286,10 +287,6 @@ impl<W: Write> Write for StreamEncoder<W> {
         let count = buf
             .len()
             .min(self.block_size - (self.window.len() - self.start));
-        self.window_base
-            .checked_add(self.window.len())
-            .and_then(|pos| pos.checked_add(count))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Brotli input overflow"))?;
         let len = self.window.len();
         if self.window.capacity() - len < count {
             // Grow as a `Vec` does, but not past what the window can hold.
@@ -643,6 +640,35 @@ mod tests {
             }
         }
         input
+    }
+
+    /// A stream long enough for its window base to fold decodes, on each
+    /// encoder path.
+    #[test]
+    fn streams_past_the_base_fold_round_trip() {
+        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        let input = mixed_input(&mut rng, 38 << 20);
+        for quality in [0, 1, 3, 5] {
+            let options = Options::default()
+                .with_quality(quality)
+                .unwrap()
+                .with_window_bits(16)
+                .unwrap()
+                .with_block_bits(Some(16))
+                .unwrap();
+            let mut encoder = StreamEncoder::with_options(Vec::new(), options).unwrap();
+            for chunk in input.chunks(1 << 20) {
+                encoder.write_all(chunk).unwrap();
+            }
+            // The window holds the last bytes of the input; its base is
+            // folded below where they start.
+            assert!(encoder.window_base < input.len() - encoder.window.len());
+            let encoded = encoder.finish().unwrap();
+            assert!(
+                burli_decode::decompress(&encoded).unwrap() == input,
+                "q{quality}"
+            );
+        }
     }
 
     #[test]

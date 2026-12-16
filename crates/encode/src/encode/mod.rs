@@ -457,6 +457,45 @@ pub(crate) fn write_stream_chunk_with_workspace(
 #[cfg(feature = "std")]
 pub(crate) const HISTORY_SHIFT_STEP: usize = one_pass::LONG_MAX_DISTANCE;
 
+/// Stream positions from here on fold to smaller ones (see [`fold_base`]).
+#[cfg(feature = "std")]
+const FOLD_FROM: usize = 32 << 20;
+
+/// Folding keeps stream positions modulo this: the bits that pick the q0
+/// blocks to store (`sparse::q0_store_block`).
+#[cfg(feature = "std")]
+const FOLD_PERIOD: usize =
+    (tune::Q0_LOW_COMPRESS_STORE_BLOCK_MASK + 1) << tune::Q0_LOW_COMPRESS_STORE_BLOCK_BITS;
+
+// The meta-block writers compare a stream position, plus a position in
+// their input, only with the window and these input sizes.
+#[cfg(feature = "std")]
+const _: () = {
+    assert!(FOLD_FROM.is_multiple_of(FOLD_PERIOD));
+    assert!(FOLD_FROM > 1 << burli_core::format::MAX_WINDOW_BITS);
+    assert!(FOLD_FROM > tune::Q2_USE_DICTIONARY_MAX_INPUT);
+    assert!(FOLD_FROM > tune::Q4_LARGE_INPUT_MIN);
+    assert!(FOLD_FROM > tune::Q5_LARGE_INPUT_MIN);
+};
+
+/// Folds `base`, where a stream encoder's window starts in the stream, to a
+/// position that encodes the same and stays below `FOLD_FROM +
+/// FOLD_PERIOD`. A stream of any length then keeps it in a `usize`, also
+/// past 4 GiB on 32-bit targets.
+///
+/// The meta-block writers compare a position only with the window and with
+/// input size thresholds, all below `FOLD_FROM`, so positions past it
+/// compare alike. q0 picks the blocks to store by the position's bits under
+/// `FOLD_PERIOD`, which folding keeps.
+#[cfg(feature = "std")]
+pub(crate) const fn fold_base(base: usize) -> usize {
+    if base < FOLD_FROM {
+        base
+    } else {
+        FOLD_FROM + (base - FOLD_FROM) % FOLD_PERIOD
+    }
+}
+
 /// Writes `input[start..]`, the next bytes of a stream, as meta-blocks
 /// whose copies may reach back into `input[..start]`, the stream's bytes
 /// right before them. `input` starts `input_base` bytes into the stream.
@@ -3455,6 +3494,51 @@ fn alphabet_bits(alphabet_size: usize) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folded stream position compares alike with every threshold the
+    /// meta-block writers use, and picks the same q0 blocks to store, at
+    /// any position of the input after it.
+    #[cfg(feature = "std")]
+    #[test]
+    fn folded_stream_positions_encode_alike() {
+        let max_distance = (1 << burli_core::format::MAX_WINDOW_BITS) - 16;
+        let thresholds = [
+            max_distance,
+            tune::Q2_USE_DICTIONARY_MAX_INPUT,
+            tune::Q4_LARGE_INPUT_MIN,
+            tune::Q5_LARGE_INPUT_MIN,
+        ];
+        for base in [
+            0,
+            FOLD_FROM - 1,
+            FOLD_FROM,
+            FOLD_FROM + FOLD_PERIOD - 1,
+            FOLD_FROM + FOLD_PERIOD,
+            3 * FOLD_FROM + 12_345,
+            usize::MAX / 2,
+            usize::MAX - (64 << 20),
+        ] {
+            let folded = fold_base(base);
+            assert!(folded < FOLD_FROM + FOLD_PERIOD, "base {base}");
+            for offset in [0, 1, (1 << 18) - 1, 1 << 18, 3 << 20, 40 << 20] {
+                let (pos, folded_pos) = (base + offset, folded + offset);
+                assert_eq!(
+                    sparse::q0_store_block(pos, false),
+                    sparse::q0_store_block(folded_pos, false),
+                    "base {base}, offset {offset}"
+                );
+                for t in thresholds {
+                    assert_eq!(pos > t, folded_pos > t, "base {base}, offset {offset}");
+                    assert_eq!(pos >= t, folded_pos >= t, "base {base}, offset {offset}");
+                    assert_eq!(
+                        pos.min(t),
+                        folded_pos.min(t),
+                        "base {base}, offset {offset}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn q1_emits_compressed_stream() {

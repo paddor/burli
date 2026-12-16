@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- `StreamEncoder` encodes streams of more than 4 GiB on 32-bit targets such
+  as wasm32. It kept where its window starts in the stream as a `usize` and
+  failed with "Brotli input overflow" at 4 GiB. Past 32 MiB, it now folds
+  that position to a smaller one that encodes the same, so the output does
+  not change.
+
 ## [0.3.10] - 2026-12-15
 
 - `StreamEncoder` blocks copy from the input before them, up to the window
