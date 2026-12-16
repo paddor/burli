@@ -115,13 +115,30 @@ impl Pending {
     }
 }
 
+/// Fails if a stream's output of `needed` bytes passes `max_output_size`.
+/// `usize::MAX` means no limit, so a stream may outgrow a `usize`, as past
+/// 4 GiB on 32-bit targets.
+pub(crate) fn check_output_limit(
+    needed: u64,
+    max_output_size: usize,
+) -> Result<(), DecompressError> {
+    if max_output_size != usize::MAX && needed > max_output_size as u64 {
+        return Err(BurliError::OutputLimitExceeded {
+            limit: max_output_size,
+            needed: usize::try_from(needed).unwrap_or(usize::MAX),
+        });
+    }
+    Ok(())
+}
+
 impl MetaBlock {
-    /// Starts a meta-block of `len` bytes after the output held so far.
+    /// Starts a meta-block of `len` bytes after the output held so far,
+    /// which starts `output_base` bytes into the stream.
     pub(crate) fn new(
         len: usize,
         is_last: bool,
         output: &mut Vec<u8>,
-        output_base: usize,
+        output_base: u64,
         window_bits: u8,
         max_output_size: usize,
     ) -> Result<Self, DecompressError> {
@@ -129,15 +146,17 @@ impl MetaBlock {
         let needed = start
             .checked_add(len)
             .ok_or(BurliError::Format("Brotli output length overflow"))?;
-        let global_needed = output_base
+        check_output_limit(output_base.saturating_add(needed as u64), max_output_size)?;
+        // Copies reach at most a window back, so output past a window back
+        // counts as a window. The base then fits a `usize` on any stream.
+        let window_size = (1_usize << window_bits) - 16;
+        let output_base = usize::try_from(output_base)
+            .unwrap_or(usize::MAX)
+            .min(window_size);
+        // Copies count on `output_base + needed` fitting a `usize`.
+        output_base
             .checked_add(needed)
             .ok_or(BurliError::Format("Brotli output length overflow"))?;
-        if global_needed > max_output_size {
-            return Err(BurliError::OutputLimitExceeded {
-                limit: max_output_size,
-                needed: global_needed,
-            });
-        }
         let room = needed + OUTPUT_SLACK;
         if output.capacity() < room {
             if is_last {
@@ -153,7 +172,7 @@ impl MetaBlock {
             needed,
             room,
             output_base,
-            window_size: (1_usize << window_bits) - 16,
+            window_size,
             stage: Stage::Header,
         })
     }

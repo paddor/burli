@@ -394,3 +394,139 @@ fn push_decoder_stops_at_the_first_byte_without_room() {
         assert_eq!(&output[..rest.written], b"payload");
     }
 }
+
+const STORED_LEN: usize = 1 << 24;
+
+/// A stream of `blocks` stored meta-blocks of 16 MiB on a 64 KiB window,
+/// made as it is read. Block `i` repeats `i % 251`.
+struct StoredBlocks {
+    /// Bytes to send before the fill: a meta-block header or the last,
+    /// empty meta-block.
+    prefix: Vec<u8>,
+    at: usize,
+    /// Bytes of `byte` left in the current meta-block.
+    fill: usize,
+    byte: u8,
+    next: u32,
+    blocks: u32,
+}
+
+impl StoredBlocks {
+    fn new(blocks: u32) -> Self {
+        Self {
+            prefix: Vec::new(),
+            at: 0,
+            fill: 0,
+            byte: 0,
+            next: 0,
+            blocks,
+        }
+    }
+
+    /// The header of meta-block `next`, LSB first, padded to a byte.
+    fn header(&self) -> Vec<u8> {
+        let mut bits = Vec::new();
+        let mut put = |n: u32, value: u32| bits.extend((0..n).map(|i| value >> i & 1 == 1));
+        if self.next == 0 {
+            put(1, 0); // WBITS 16
+        }
+        if self.next == self.blocks {
+            put(2, 0b11); // ISLAST, ISLASTEMPTY
+        } else {
+            put(1, 0); // ISLAST
+            put(2, 2); // MNIBBLES: 6
+            put(24, STORED_LEN as u32 - 1); // MLEN - 1
+            put(1, 1); // ISUNCOMPRESSED
+        }
+        bits.chunks(8)
+            .map(|byte| byte.iter().rev().fold(0, |b, &bit| b << 1 | u8::from(bit)))
+            .collect()
+    }
+
+    /// Fills `buf` with the next bytes of the stream. Returns 0 at its end.
+    fn fill(&mut self, buf: &mut [u8]) -> usize {
+        loop {
+            if self.at < self.prefix.len() {
+                let n = buf.len().min(self.prefix.len() - self.at);
+                buf[..n].copy_from_slice(&self.prefix[self.at..self.at + n]);
+                self.at += n;
+                return n;
+            }
+            if self.fill > 0 {
+                let n = buf.len().min(self.fill);
+                buf[..n].fill(self.byte);
+                self.fill -= n;
+                return n;
+            }
+            if self.next > self.blocks {
+                return 0;
+            }
+            self.prefix = self.header();
+            self.at = 0;
+            if self.next < self.blocks {
+                self.fill = STORED_LEN;
+                self.byte = (self.next % 251) as u8;
+            }
+            self.next += 1;
+        }
+    }
+}
+
+impl std::io::Read for StoredBlocks {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        Ok(self.fill(buf))
+    }
+}
+
+/// Checks that `out`, decoded `total` bytes into the stream, holds the
+/// blocks of `StoredBlocks`: one byte per block catches a block lost or
+/// repeated.
+fn check_stored_output(out: &[u8], total: u64) {
+    let block = STORED_LEN as u64;
+    let first = total.div_ceil(block) * block;
+    for at in (first..total + out.len() as u64).step_by(STORED_LEN) {
+        let i = at / block;
+        assert_eq!(out[(at - total) as usize], (i % 251) as u8, "block {i}");
+    }
+}
+
+/// With no limit, streams of more than 4 GiB decode also on 32-bit targets,
+/// where a `usize` count of the output failed them.
+#[test]
+fn streams_decode_past_4_gib() {
+    const BLOCKS: u32 = 257;
+    let size = u64::from(BLOCKS) * STORED_LEN as u64;
+    assert!(size > u64::from(u32::MAX));
+
+    let mut stream = StoredBlocks::new(BLOCKS);
+    let mut decoder = PushDecoder::new();
+    let mut input = vec![0; 64 << 10];
+    let mut output = vec![0; 1 << 20];
+    let (mut start, mut end) = (0, 0);
+    let mut total = 0u64;
+    loop {
+        if start == end {
+            (start, end) = (0, stream.fill(&mut input));
+        }
+        let progress = decoder.decompress(&input[start..end], &mut output).unwrap();
+        start += progress.consumed;
+        check_stored_output(&output[..progress.written], total);
+        total += progress.written as u64;
+        if progress.status == DecodeStatus::Finished {
+            break;
+        }
+    }
+    assert_eq!(total, size);
+
+    let mut reader = burli::StreamDecoder::new(StoredBlocks::new(BLOCKS));
+    let mut total = 0u64;
+    loop {
+        let n = std::io::Read::read(&mut reader, &mut output).unwrap();
+        if n == 0 {
+            break;
+        }
+        check_stored_output(&output[..n], total);
+        total += n as u64;
+    }
+    assert_eq!(total, size);
+}

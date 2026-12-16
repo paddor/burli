@@ -18,7 +18,9 @@ impl Options {
         }
     }
 
-    /// Set the maximum decoded output size.
+    /// Set the maximum decoded output size. `usize::MAX`, the default,
+    /// means no limit, so streaming decoders decode past 4 GiB on 32-bit
+    /// targets too.
     #[must_use]
     pub const fn with_max_output_size(mut self, limit: usize) -> Self {
         self.max_output_size = limit;
