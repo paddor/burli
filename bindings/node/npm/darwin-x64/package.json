@@ -1,6 +1,6 @@
 {
   "name": "@paddor/burli-darwin-x64",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "cpu": [
     "x64"
   ],
