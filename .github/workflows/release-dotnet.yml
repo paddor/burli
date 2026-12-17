@@ -137,6 +137,8 @@ jobs:
     name: Smoke test (${{ matrix.name }})
     needs: [package]
     runs-on: ${{ matrix.runner }}
+    # A hung test fails in minutes, not at the 6-hour job limit.
+    timeout-minutes: 15
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
