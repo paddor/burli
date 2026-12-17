@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-17
+
+- Build with `burli` 0.3.11. Its fix for streams of more than 4 GiB applies
+  to 32-bit targets only. Every prebuilt package is 64-bit, so streams
+  encode and decode as before.
+
 ## [0.1.4] - 2026-12-15
 
 - Build with `burli` 0.3.10. Streaming compression copies from earlier

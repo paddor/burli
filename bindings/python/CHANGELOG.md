@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-17
+
+- Build with `burli` 0.3.11. Built from the sdist on a 32-bit platform,
+  streaming decompression and compression handle streams of more than
+  4 GiB. They failed at 4 GiB. The prebuilt wheels are 64-bit and work as
+  before.
+
 ## [0.1.3] - 2026-12-15
 
 - Build with `burli` 0.3.10. Streaming compression copies from earlier
