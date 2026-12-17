@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-17
+
 - `PushDecoder`, `StreamDecoder` and `validate` decode streams of more than
   4 GiB on 32-bit targets such as wasm32. They counted the output in a
   `usize` and failed with "Brotli output length overflow" at 4 GiB. The
@@ -11,6 +13,7 @@
   failed with "Brotli input overflow" at 4 GiB. Past 32 MiB, it now folds
   that position to a smaller one that encodes the same, so the output does
   not change.
+- Bump the JSR/WASM package to `0.3.11`.
 
 ## [0.3.10] - 2026-12-15
 
