@@ -40,6 +40,19 @@ when needed.
 ![small input decode throughput](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/x86_64/small_decode.svg)
 </details>
 
+<details>
+<summary>aarch64 (Apple M5, Linux VM)</summary>
+
+![aarch64 Brotli pipeline benchmark](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/summary.svg)
+![aarch64 per-file encode/decode matrix](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/matrix.svg)
+![aarch64 per-file pipeline](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/pipeline.svg)
+![aarch64 encode speed vs compression ratio](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/scatter.svg)
+![aarch64 Silesia encode speed vs compression ratio](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/scatter_silesia.svg)
+![aarch64 stream encode speed vs compression ratio](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/stream.svg)
+![aarch64 small input encode throughput](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/small_encode.svg)
+![aarch64 small input decode throughput](https://raw.githubusercontent.com/paddor/burli/main/doc/charts/aarch64/small_decode.svg)
+</details>
+
 ## API
 
 ```rust
