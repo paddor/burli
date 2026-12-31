@@ -233,7 +233,7 @@ pub(super) fn write_long(
     while start < input.len() {
         let end = (start + LONG_BLOCK).min(input.len());
         let block = &input[start..end];
-        let low = super::sparse::is_low_compressibility_block(block);
+        let low = super::sparse::samples_as_low_compressibility(block);
         let literal_counts = if low {
             literal_only_counts(block)
         } else {

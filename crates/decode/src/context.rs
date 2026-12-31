@@ -208,5 +208,5 @@ impl Default for Decompressor {
     }
 }
 
-#[deprecated(note = "use Decompressor directly")]
+#[deprecated(since = "0.2.0", note = "use Decompressor directly")]
 pub type DecompressContext = Decompressor;

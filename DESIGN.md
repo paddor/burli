@@ -226,16 +226,34 @@ to 5% slower.
 
 ### Low-Compressibility Literals
 
-Blocks that the low-compressibility sampler flags take literal-only
-meta-blocks. From 64 KiB up at q1 to q5, literals are coded by the top six
-bits of the byte before, as binary data such as 16-bit samples often depends
-on it. The 64 context histograms merge greedily into at most 2, 3, 4, 16,
-or 64 codes by quality, always the pair whose merge costs the fewest
-estimated bits: first among neighboring contexts, then at q4 and q5 among
-all pairs. q1 counts only the first 128 bytes of each KiB, which keeps it
-faster than q2, and stores meta-blocks whose literals would take more bytes
-than the block. The literals go out through the same writer as q0's, with
-the code of each from a table by code and literal.
+Samples at a fixed step tell which blocks may be low-compressibility data: few
+repeats, few zero bytes, and little text. They miss repeats whose distance is
+not a multiple of the step, as in protobuf messages (vector map tiles) and
+binary records. Below the sizes at which q1 to q5 store such blocks for speed,
+and at q0, these samples decide alone.
+
+From those sizes up, blocks they flag get a second look, which first counts
+equal bytes among 256 samples. Bytes spread as evenly as random ones have no
+repeats worth finding, and very unevenly spread ones, as in x-ray images, do
+well with literal codes alone. The rest are searched for repeats in up to 16
+windows of 2 KiB. The search picks 6-byte strings by their hash, so a string
+and its repeat are both picked or both not. Blocks with at least 6% repeats,
+or 8% from 64 KiB up, are matched as usual.
+
+Of the blocks still flagged, those of 4 KiB and more whose bytes are spread
+evenly, alone and in pairs, are stored at once. Trying literal codes on them
+first took most of their time: on an Apple M5, random blocks of 1 MiB now
+encode at 50 GB/s at q1 instead of 2 GB/s.
+
+The others take literal-only meta-blocks. From 64 KiB up at q1 to q5, literals
+are coded by the top six bits of the byte before, as binary data such as
+16-bit samples often depends on it. The 64 context histograms merge greedily
+into at most 2, 3, 4, 16, or 64 codes by quality, always the pair whose merge
+costs the fewest estimated bits: first among neighboring contexts, then at q4
+and q5 among all pairs. q1 counts only the first 128 bytes of each KiB, which
+keeps it faster than q2, and stores meta-blocks whose literals would take more
+bytes than the block. The literals go out through the same writer as q0's,
+with the code of each from a table by code and literal.
 
 ## Entropy Coding
 
