@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-31
+
 - q1 to q5 store random and already compressed blocks at once, from 4 KiB up
   and from the size at which a quality used to try literal codes on them. On
   an Apple M5, random blocks of 64 KiB encode 15 to 17 times as fast as
@@ -14,6 +16,7 @@
   records in blocks of 32 KiB 5 times as long for 6% less output. Sizes that a
   quality stores for speed, such as below 32 KiB at q1, stay as they were.
 - Add aarch64 benchmark charts.
+- Bump the JSR/WASM package to `0.3.12`.
 
 ## [0.3.11] - 2026-12-17
 

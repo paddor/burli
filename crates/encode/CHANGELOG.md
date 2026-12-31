@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-31
+
 - q1 to q5 store random and already compressed blocks at once, from 4 KiB up
   and from the size at which a quality used to try literal codes on them. On
   an Apple M5, random blocks of 64 KiB encode 15 to 17 times as fast as

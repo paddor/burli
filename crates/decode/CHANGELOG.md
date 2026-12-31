@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-31
+
+- Name the version that deprecated `DecompressContext`, `0.2.0`.
+
 ## [0.3.9] - 2026-12-17
 
 - `PushDecoder`, `StreamDecoder` and `validate` decode streams of more than
