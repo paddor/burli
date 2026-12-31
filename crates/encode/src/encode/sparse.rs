@@ -1,8 +1,4 @@
-use alloc::{vec, vec::Vec};
-
-use super::{
-    INITIAL_LAST_DISTANCE, MAX_META_BLOCK_SIZE, Token, literal_only, match_len, read_u64_le, tune,
-};
+use super::{read_u64_le, tune};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Decision {
@@ -46,15 +42,153 @@ pub(super) fn decision(input: &[u8]) -> Decision {
     }
 }
 
-/// Whether matching is unlikely to help `input`. Samples the whole block,
-/// so a low-compressibility start does not decide a long block alone.
-pub(super) fn is_low_compressibility_block(input: &[u8]) -> bool {
+/// Whether q1 to q5 skip matching for `input`: bytes that look like
+/// low-compressibility data, and few repeats that matching would find.
+///
+/// [`samples_as_low_compressibility`] alone also takes protobuf messages,
+/// such as vector map tiles, and tables of binary records. Their repeats
+/// start anywhere, and samples at a fixed step only meet those whose
+/// distance is a multiple of the step. Blocks below `stored_below` bytes
+/// are stored for speed, so those samples decide alone.
+pub(super) fn is_low_compressibility_block(input: &[u8], stored_below: usize) -> bool {
+    if !samples_as_low_compressibility(input) {
+        return false;
+    }
+    if input.len() < stored_below {
+        return true;
+    }
+    let pairs = equal_pairs(input);
+    pairs <= tune::EVEN_MAX_EQUAL_PAIRS
+        || (pairs >= tune::SKEWED_MIN_EQUAL_PAIRS && input.len() < tune::SKEWED_SCAN_MIN_INPUT)
+        || !has_repeats(input)
+}
+
+/// Whether samples of the whole block, so that its start does not decide a
+/// long block alone, look like low-compressibility binary data.
+pub(super) fn samples_as_low_compressibility(input: &[u8]) -> bool {
     if input.len() < tune::LOW_COMPRESS_SAMPLE_MIN_INPUT {
         return small_store(input);
     }
     let step = input.len() / tune::LOW_COMPRESS_SAMPLE_COUNT;
     !starts_as_text(input, step) && is_low_compressibility(sample_with::<{ 1 << 12 }>(input, step))
 }
+
+/// How uneven the bytes of `input` are: the ordered pairs of equal bytes
+/// among `EVENNESS_SAMPLES` samples. Of evenly spread bytes, as in compressed
+/// or encrypted data, one pair in 256 is equal.
+pub(super) fn equal_pairs(input: &[u8]) -> usize {
+    let mut counts = [0_u16; 256];
+    for &byte in sample_positions(input.len(), tune::EVENNESS_SAMPLES)
+        .filter_map(|position| input.get(position))
+    {
+        counts[usize::from(byte)] += 1;
+    }
+    counts
+        .iter()
+        .map(|&count| usize::from(count) * usize::from(count).saturating_sub(1))
+        .sum()
+}
+
+/// One position in each of `samples` equal parts of `len` bytes, at a
+/// different place in each. At a fixed step, samples of records whose length
+/// shares a factor with the step would only meet some of their bytes.
+fn sample_positions(len: usize, samples: usize) -> impl Iterator<Item = usize> {
+    let step = len / samples;
+    (0..samples).map(move |index| {
+        let place = u64::from((index as u32).wrapping_mul(0x9e37_79b9));
+        index * step + ((place * step as u64) >> 32) as usize
+    })
+}
+
+/// Whether no literal code would shrink `input` by more than about half a
+/// percent, so q1 to q5 store it at once instead of trying one.
+///
+/// Counts equal pairs as [`equal_pairs`] does, but among more samples, and
+/// also among the high halves of two neighboring bytes: bytes spread evenly
+/// may still depend on the byte before, as in smooth images, and literal
+/// codes by context make use of that.
+pub(super) fn is_random(input: &[u8]) -> bool {
+    if input.len() < tune::STORE_RANDOM_MIN_INPUT || equal_pairs(input) > tune::EVEN_MAX_EQUAL_PAIRS
+    {
+        return false;
+    }
+    let mut bytes = [0_u16; 256];
+    let mut pairs = [0_u16; 256];
+    for position in sample_positions(input.len() - 1, tune::STORE_RANDOM_SAMPLES) {
+        if let Some(&[before, byte]) = input.get(position..position + 2) {
+            bytes[usize::from(byte)] += 1;
+            pairs[usize::from(before & 0xf0 | byte >> 4)] += 1;
+        }
+    }
+    let is_even = |counts: &[u16; 256]| {
+        let equal_pairs: usize = counts
+            .iter()
+            .map(|&count| usize::from(count) * usize::from(count).saturating_sub(1))
+            .sum();
+        equal_pairs <= tune::STORE_RANDOM_MAX_EQUAL_PAIRS
+    };
+    is_even(&bytes) && is_even(&pairs)
+}
+
+/// Whether enough 6-byte strings of `input` occur earlier in it.
+///
+/// Looks at up to `REPEAT_WINDOWS` windows across `input`, at the strings
+/// whose hash falls in one part of `1 << REPEAT_SAMPLE_BITS`. A string and
+/// its repeat hash the same, so both or neither are looked at, whatever
+/// their distance. Stops after five eighths if there are hardly any repeats.
+fn has_repeats(input: &[u8]) -> bool {
+    let Some(positions) = input.len().checked_sub(7) else {
+        return false;
+    };
+    let min_percent = if input.len() < tune::LOW_COMPRESS_CONTEXT_MIN_INPUT {
+        tune::REPEAT_MIN_PERCENT
+    } else {
+        tune::REPEAT_MIN_PERCENT_CONTEXT
+    };
+    let windows = positions
+        .div_ceil(tune::REPEAT_WINDOW_LEN)
+        .min(tune::REPEAT_WINDOWS);
+
+    // Slots hold a position plus one. Zero marks an empty slot.
+    let mut table = [0_u32; tune::REPEAT_TABLE_SIZE];
+    let mut sampled = [0_u16; tune::REPEAT_WINDOW_LEN];
+    let mut samples = 0_usize;
+    let mut repeats = 0_usize;
+    for index in 0..windows {
+        if index != 0 && index == windows * 5 / 8 && repeats * 800 < samples * min_percent {
+            return false;
+        }
+        let start = positions * index / windows;
+        let len = (positions * (index + 1) / windows - start).min(tune::REPEAT_WINDOW_LEN);
+        let window = &input[start..start + len + 7];
+        // Picks the strings first. A branch on each hash would mispredict
+        // about once per pick.
+        let mut picked = 0_usize;
+        for (offset, bytes) in window.windows(8).enumerate() {
+            sampled[picked % tune::REPEAT_WINDOW_LEN] = offset as u16;
+            let hash = repeat_hash(read_u64_le(bytes, 0));
+            picked += usize::from(hash >> (64 - tune::REPEAT_SAMPLE_BITS) == 0);
+        }
+        samples += picked;
+        for &offset in &sampled[..picked] {
+            let word = read_u64_le(window, usize::from(offset));
+            let slot = (repeat_hash(word) >> 40) as usize % tune::REPEAT_TABLE_SIZE;
+            let previous = table[slot] as usize;
+            table[slot] = (start + usize::from(offset)) as u32 + 1;
+            repeats +=
+                usize::from(previous != 0 && (read_u64_le(input, previous - 1) ^ word) << 16 == 0);
+        }
+    }
+    repeats >= tune::REPEAT_MIN_COUNT && repeats * 100 >= samples * min_percent
+}
+
+/// Hash of the low six bytes of `word`.
+#[inline(always)]
+const fn repeat_hash(word: u64) -> u64 {
+    (word << 16).wrapping_mul(REPEAT_HASH_MUL)
+}
+
+const REPEAT_HASH_MUL: u64 = 0x9e37_79b9_7f4a_7c15;
 
 /// Whether an input shorter than `LOW_COMPRESS_SAMPLE_MIN_INPUT` looks like
 /// low-compressibility binary data, by the same limits as [`decision`].
@@ -129,88 +263,6 @@ pub(super) const fn q1_store_block(
     _allow_cross_collector_shortcuts: bool,
 ) -> bool {
     false
-}
-
-pub(super) fn collect_tokens(
-    input: &[u8],
-    max_backward_distance: usize,
-    stride: usize,
-) -> Vec<Token> {
-    debug_assert!(stride != 0);
-    if input.len() < 8 {
-        return literal_only(input.len());
-    }
-
-    const TABLE_BITS: usize = 16;
-    const TABLE_SIZE: usize = 1 << TABLE_BITS;
-    const TABLE_MASK: usize = TABLE_SIZE - 1;
-    const EMPTY: u32 = u32::MAX;
-
-    let mut table = vec![EMPTY; TABLE_SIZE];
-    let mut tokens = Vec::new();
-    let mut pos = 0_usize;
-    let mut insert_start = 0_usize;
-    let mut last_distance = INITIAL_LAST_DISTANCE;
-    let len_limit = input.len().saturating_sub(8);
-    let max_backward_distance = max_backward_distance.min((1 << 24) - 16);
-
-    while pos <= len_limit {
-        let key = hash6(read_u64_le(input, pos)) & TABLE_MASK;
-        let previous = if pos >= last_distance && is_match6(input, pos - last_distance, pos) {
-            table[key] = pos as u32;
-            Some(pos - last_distance)
-        } else {
-            let candidate = table[key];
-            table[key] = pos as u32;
-            if candidate == EMPTY {
-                None
-            } else {
-                let candidate = candidate as usize;
-                (candidate < pos
-                    && pos - candidate <= max_backward_distance
-                    && is_match6(input, candidate, pos))
-                .then_some(candidate)
-            }
-        };
-
-        if let Some(previous) = previous {
-            let distance = pos - previous;
-            let max_copy_len = (MAX_META_BLOCK_SIZE - (pos - insert_start)).min(input.len() - pos);
-            if max_copy_len >= 6 {
-                let copy_len = 6 + match_len(input, previous + 6, pos + 6, max_copy_len - 6);
-                let token = Token {
-                    insert_start,
-                    insert_len: pos - insert_start,
-                    copy_len,
-                    copy_len_code: 0,
-                    distance,
-                    distance_code: None,
-                    use_last_distance: false,
-                };
-                tokens.push(token);
-                pos += copy_len;
-                insert_start = pos;
-                last_distance = distance;
-                pos = pos.saturating_add(stride - 1) / stride * stride;
-                continue;
-            }
-        }
-
-        pos += stride;
-    }
-
-    if insert_start < input.len() {
-        tokens.push(Token {
-            insert_start,
-            insert_len: input.len() - insert_start,
-            copy_len: 0,
-            copy_len_code: 0,
-            distance: 0,
-            distance_code: None,
-            use_last_distance: false,
-        });
-    }
-    tokens
 }
 
 fn sample(input: &[u8]) -> Sample {
@@ -294,15 +346,4 @@ const fn byte_classes() -> [u8; 256] {
 #[inline(always)]
 fn sample_hash6(word: u64, table_bits: usize) -> usize {
     ((word << 16).wrapping_mul(0x1e35_a7bd) >> (64 - table_bits)) as usize
-}
-
-#[inline(always)]
-fn hash6(word: u64) -> usize {
-    ((word << 16).wrapping_mul(0x1e35_a7bd) >> 48) as usize
-}
-
-#[inline(always)]
-fn is_match6(input: &[u8], previous: usize, pos: usize) -> bool {
-    let diff = read_u64_le(input, previous) ^ read_u64_le(input, pos);
-    diff.trailing_zeros() >= 48
 }

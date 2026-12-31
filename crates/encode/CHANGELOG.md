@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- q1 to q5 store random and already compressed blocks at once, from 4 KiB up
+  and from the size at which a quality used to try literal codes on them. On
+  an Apple M5, random blocks of 64 KiB encode 15 to 17 times as fast as
+  before, and blocks of 1 MiB 15 to 24 times as fast.
+- q1 to q5 compress protobuf messages, such as vector map tiles, and other
+  binary records better. The check for low-compressibility data only saw
+  repeats at some distances, so many such blocks were coded without matching.
+  By size class, 174 OpenFreeMap vector tiles come out 5% to 26% smaller at
+  q5. Matching takes time: tiles take up to 4 times as long, and star catalog
+  records in blocks of 32 KiB 5 times as long for 6% less output. Sizes that a
+  quality stores for speed, such as below 32 KiB at q1, stay as they were.
+
 ## [0.3.9] - 2026-12-17
 
 - `StreamEncoder` encodes streams of more than 4 GiB on 32-bit targets such

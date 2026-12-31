@@ -2,7 +2,6 @@ pub(super) const MAX_DELAYED_SYMBOLS: usize = 0x2fff;
 pub(super) const Q1_DELAYED_SYMBOLS: usize = 0x9fff;
 pub(super) const Q4_DELAYED_SYMBOLS: usize = 3840;
 pub(super) const Q5_DELAYED_SYMBOLS: usize = 3584;
-pub(super) const LOW_COMPRESS_DELAYED_SYMBOLS: usize = MAX_DELAYED_SYMBOLS;
 
 pub(super) const Q0_ONE_PASS_MAX_INPUT: usize = 64 * 1024;
 pub(super) const Q1_TWO_PASS_MAX_INPUT: usize = 64 * 1024;
@@ -73,17 +72,44 @@ pub(super) const LOW_COMPRESS_ZERO_RATIO_DEN: usize = 50;
 pub(super) const LOW_COMPRESS_PRINTABLE_RATIO_NUM: usize = 4;
 pub(super) const LOW_COMPRESS_PRINTABLE_RATIO_DEN: usize = 5;
 
+/// Bytes that `sparse::equal_pairs` samples. Evenly spread bytes have 256
+/// equal pairs on average and at most `EVEN_MAX_EQUAL_PAIRS` but for one
+/// block in hundreds.
+pub(super) const EVENNESS_SAMPLES: usize = 256;
+pub(super) const EVEN_MAX_EQUAL_PAIRS: usize = 320;
+/// Blocks below `SKEWED_SCAN_MIN_INPUT` with this many equal pairs or more
+/// go without `sparse::has_repeats`, which takes up to a third of the time
+/// of their literal codes. X-ray images (Silesia `x-ray`) have 1,600 to
+/// 16,000, and vector map tiles that sample as low-compressibility data 400
+/// to 1,700.
+pub(super) const SKEWED_MIN_EQUAL_PAIRS: usize = 1728;
+pub(super) const SKEWED_SCAN_MIN_INPUT: usize = 512 * 1024;
+/// From this size up, `sparse::is_random` takes this many samples, and this
+/// is the most equal pairs, 1.05 times what evenly spread bytes have.
+/// Samples of random bytes stay below it but for one block in thousands.
+pub(super) const STORE_RANDOM_MIN_INPUT: usize = 4096;
+pub(super) const STORE_RANDOM_SAMPLES: usize = 2048;
+pub(super) const STORE_RANDOM_MAX_EQUAL_PAIRS: usize =
+    STORE_RANDOM_SAMPLES * STORE_RANDOM_SAMPLES / 256 * 105 / 100;
+/// `sparse::has_repeats` reads up to this many windows of this length, and
+/// looks at one 6-byte string in `1 << REPEAT_SAMPLE_BITS`.
+pub(super) const REPEAT_WINDOWS: usize = 16;
+pub(super) const REPEAT_WINDOW_LEN: usize = 2048;
+pub(super) const REPEAT_SAMPLE_BITS: u32 = 3;
+pub(super) const REPEAT_TABLE_SIZE: usize = 1 << 12;
+/// Blocks with at least this share of repeats, and this many, get matched.
+/// The higher share holds from `LOW_COMPRESS_CONTEXT_MIN_INPUT` up, where
+/// literal codes by context make up for most of what few matches save.
+/// Vector map tiles have 4% to 25%, most of them over 10%. Star catalog
+/// records (Silesia `sao`) have 1% to 10%, and matching them saves little
+/// for its time. X-ray images (Silesia `x-ray`) mostly have under 1%.
+pub(super) const REPEAT_MIN_PERCENT: usize = 6;
+pub(super) const REPEAT_MIN_PERCENT_CONTEXT: usize = 8;
+pub(super) const REPEAT_MIN_COUNT: usize = 2;
+
 pub(super) const Q0_LOW_COMPRESS_STORE_BLOCK_BITS: usize = 18;
 pub(super) const Q0_LOW_COMPRESS_STORE_BLOCK_MASK: usize = 15;
 pub(super) const Q0_LOW_COMPRESS_STORE_BLOCKS: u16 = !((1 << 0) | (1 << 5) | (1 << 10));
-
-pub(super) const Q1_LOW_COMPRESS_BLOCK_SIZE: usize = 512 * 1024;
-pub(super) const Q1_LOW_COMPRESS_STORE_BLOCK_MASK: usize = 1;
-pub(super) const Q1_LOW_COMPRESS_STORE_BLOCKS: u16 = 1 << 1;
-pub(super) const Q2_LOW_COMPRESS_SPARSE_STRIDE: usize = 512;
-pub(super) const Q3_LOW_COMPRESS_SPARSE_STRIDE: usize = 128;
-pub(super) const Q4_LOW_COMPRESS_SPARSE_STRIDE: usize = 6;
-pub(super) const Q5_LOW_COMPRESS_SPARSE_STRIDE: usize = 1;
 
 pub(super) const Q1_DEFAULT_U32_SKIP_START: usize = 32;
 pub(super) const Q2_USE_DICTIONARY_MAX_INPUT: usize = 128 * 1024;

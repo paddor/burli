@@ -115,6 +115,7 @@ impl DistanceRing {
 
     /// Advance past `tokens` the way a decoder does. Copies that reuse the
     /// last distance and static dictionary references leave the ring as is.
+    #[cfg(test)]
     fn advance_tokens(
         &mut self,
         tokens: &[Token],
@@ -141,16 +142,6 @@ impl DistanceRing {
     }
 }
 
-/// Copy commands a meta-block writer emitted, for advancing the distance ring.
-enum Copies {
-    /// No copy commands.
-    None,
-    /// Copies from a token collector.
-    Tokens(Vec<Token>),
-    /// The writer advanced the ring itself.
-    Tracked,
-}
-
 #[derive(Clone, Debug, Default)]
 struct PrefixCodeScratch {
     used: Vec<(u16, usize)>,
@@ -163,16 +154,6 @@ struct PrefixCodeScratch {
 }
 
 impl PrefixCodeScratch {
-    fn heap_size(&self) -> usize {
-        vec_bytes(&self.used)
-            + vec_bytes(&self.keys)
-            + vec_bytes(&self.sorted_keys)
-            + vec_bytes(&self.parent_keys)
-            + vec_bytes(&self.parents)
-            + vec_bytes(&self.lengths)
-            + vec_bytes(&self.tree)
-    }
-
     fn reserve_for(&mut self, frequency_symbols: usize, tree_symbols: usize) {
         self.used
             .reserve(frequency_symbols.saturating_sub(self.used.capacity()));
@@ -516,8 +497,7 @@ pub(crate) fn write_stream_history_chunk(
     }
     let plan = EncoderPlan::from_options(input.len() - start, options)?;
     workspace.load_distance_ring();
-    let copies = plan.write_history_meta_block(writer, input, start, input_base, workspace)?;
-    debug_assert!(!matches!(copies, Copies::Tokens(_)));
+    plan.write_history_meta_block(writer, input, start, input_base, workspace)?;
     if let Some(&last) = input.last() {
         workspace.last_byte = last;
     }
@@ -850,42 +830,32 @@ impl EncoderPlan {
         workspace: &mut Workspace,
     ) -> Result<(), CompressError> {
         workspace.load_distance_ring();
-        let copies = self.write_meta_block_copies(
+        self.write_block(
             writer,
             input,
             input_base,
             allow_cross_collector_shortcuts,
             workspace,
         )?;
-        match copies {
-            Copies::None | Copies::Tracked => {}
-            Copies::Tokens(tokens) => {
-                workspace.distance_ring.advance_tokens(
-                    &tokens,
-                    input_base,
-                    self.max_backward_distance,
-                );
-            }
-        }
         if let Some(&last) = input.last() {
             workspace.last_byte = last;
         }
         Ok(())
     }
 
-    fn write_meta_block_copies(
+    fn write_block(
         self,
         writer: &mut BitWriter,
         input: &[u8],
         input_base: usize,
         allow_cross_collector_shortcuts: bool,
         workspace: &mut Workspace,
-    ) -> Result<Copies, CompressError> {
+    ) -> Result<(), CompressError> {
         let local_max_backward_distance = self.max_backward_distance.min(input.len());
         let global_max_backward_distance = self.max_backward_distance;
         if input.len() < self.path.min_match_len() {
             write_compressed_literal_meta_block(writer, input)?;
-            return Ok(Copies::None);
+            return Ok(());
         }
 
         if self.path == EncoderPath::FastOnePass {
@@ -899,7 +869,7 @@ impl EncoderPlan {
                     &mut workspace.one_pass_table,
                     &mut workspace.distance_ring,
                 )?;
-                return Ok(Copies::Tracked);
+                return Ok(());
             }
 
             if global_max_backward_distance >= one_pass::LONG_MAX_DISTANCE {
@@ -923,26 +893,18 @@ impl EncoderPlan {
                     &mut workspace.distance_ring,
                 )?;
             }
-            return Ok(Copies::Tracked);
+            return Ok(());
         }
 
         // Matching finds little in low-compressibility input, and its
         // literals alone compress about as well. Short blocks gain little
         // from a Huffman code, so lower qualities store them.
-        if sparse::is_low_compressibility_block(input) {
-            self.write_low_compressibility_meta_blocks(writer, input, workspace.last_byte)?;
-            return Ok(Copies::None);
-        }
-
-        if let Some(copies) = self.write_sparse_binary_meta_block(
-            writer,
+        if sparse::is_low_compressibility_block(
             input,
-            input_base,
-            local_max_backward_distance,
-            global_max_backward_distance,
-            workspace,
-        )? {
-            return Ok(copies);
+            tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(self.quality)],
+        ) {
+            self.write_low_compressibility_meta_blocks(writer, input, workspace.last_byte)?;
+            return Ok(());
         }
 
         if self.path == EncoderPath::FastTwoPass {
@@ -955,7 +917,7 @@ impl EncoderPlan {
                     &mut workspace.q1,
                     &mut workspace.two_pass,
                 )?;
-                return Ok(Copies::Tracked);
+                return Ok(());
             }
             let table = &mut workspace.q1.table;
             let last_distance = workspace.distance_ring.last();
@@ -1113,12 +1075,12 @@ impl EncoderPlan {
         start: usize,
         input_base: usize,
         workspace: &mut Workspace,
-    ) -> Result<Copies, CompressError> {
+    ) -> Result<(), CompressError> {
         let block = &input[start..];
         let max = self.max_backward_distance;
         if block.len() < self.path.min_match_len() {
             write_compressed_literal_meta_block(writer, block)?;
-            return Ok(Copies::None);
+            return Ok(());
         }
 
         if self.path == EncoderPath::FastOnePass {
@@ -1142,7 +1104,7 @@ impl EncoderPlan {
                 } else {
                     crate::metablock::write_uncompressed_meta_block(writer, block)?;
                 }
-                return Ok(Copies::Tracked);
+                return Ok(());
             }
             if max >= one_pass::LONG_MAX_DISTANCE {
                 let reset = !core::mem::replace(&mut workspace.history, true);
@@ -1167,12 +1129,15 @@ impl EncoderPlan {
                     &mut workspace.distance_ring,
                 )?;
             }
-            return Ok(Copies::Tracked);
+            return Ok(());
         }
 
-        if sparse::is_low_compressibility_block(block) {
+        if sparse::is_low_compressibility_block(
+            block,
+            tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(self.quality)],
+        ) {
             self.write_low_compressibility_meta_blocks(writer, block, workspace.last_byte)?;
-            return Ok(Copies::None);
+            return Ok(());
         }
 
         // Tables reset only once a collector runs on them: blocks before
@@ -1289,7 +1254,9 @@ impl EncoderPlan {
         input: &[u8],
         last_byte: u8,
     ) -> Result<(), CompressError> {
-        if input.len() < tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(self.quality)] {
+        if input.len() < tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(self.quality)]
+            || sparse::is_random(input)
+        {
             crate::metablock::write_uncompressed_meta_block(writer, input)?;
         } else if input.len() >= tune::LOW_COMPRESS_CONTEXT_MIN_INPUT
             && tune::LOW_COMPRESS_CONTEXT_CODES[usize::from(self.quality)] > 1
@@ -1334,7 +1301,7 @@ impl EncoderPlan {
         max_static_commands: usize,
         ring: &mut DistanceRing,
         collect: impl FnOnce(&mut tokens::Writer<'_>),
-    ) -> Result<Copies, CompressError> {
+    ) -> Result<(), CompressError> {
         let mut sink = tokens::Writer::new(
             writer,
             input,
@@ -1346,143 +1313,8 @@ impl EncoderPlan {
         );
         collect(&mut sink);
         sink.finish(ring)?;
-        Ok(Copies::Tracked)
+        Ok(())
     }
-
-    fn write_sparse_binary_meta_block(
-        self,
-        writer: &mut BitWriter,
-        input: &[u8],
-        _input_base: usize,
-        local_max_backward_distance: usize,
-        _global_max_backward_distance: usize,
-        workspace: &mut Workspace,
-    ) -> Result<Option<Copies>, CompressError> {
-        let sparse_decision = sparse::decision(input);
-        if !sparse_decision.store_uncompressed {
-            return Ok(None);
-        }
-
-        match self.path {
-            EncoderPath::FastTwoPass => {
-                write_split_q1_sparse_binary_meta_blocks(
-                    writer,
-                    input,
-                    local_max_backward_distance,
-                    &mut workspace.q1,
-                    &mut workspace.distance_ring,
-                    self.q1_fast_literal_prefix,
-                )?;
-                Ok(Some(Copies::Tracked))
-            }
-            EncoderPath::StaticEntropy => {
-                let tokens = sparse::collect_tokens(
-                    input,
-                    local_max_backward_distance,
-                    tune::Q2_LOW_COMPRESS_SPARSE_STRIDE,
-                );
-                if !tokens.iter().any(|token| token.is_copy()) {
-                    write_compressed_literal_meta_block(writer, input)?;
-                    return Ok(Some(Copies::None));
-                }
-                write_token_batches_with_symbol_limit(
-                    writer,
-                    input,
-                    &tokens,
-                    tune::MAX_DELAYED_SYMBOLS,
-                )?;
-                Ok(Some(Copies::Tokens(tokens)))
-            }
-            EncoderPath::RegularNoSplit => {
-                let tokens = sparse::collect_tokens(
-                    input,
-                    local_max_backward_distance,
-                    tune::Q3_LOW_COMPRESS_SPARSE_STRIDE,
-                );
-                if !tokens.iter().any(|token| token.is_copy()) {
-                    write_compressed_literal_meta_block(writer, input)?;
-                    return Ok(Some(Copies::None));
-                }
-                write_regular_token_batches_with_symbol_limit(
-                    writer,
-                    input,
-                    &tokens,
-                    tune::MAX_DELAYED_SYMBOLS,
-                )?;
-                Ok(Some(Copies::Tokens(tokens)))
-            }
-            EncoderPath::RegularSplit => {
-                let tokens = sparse::collect_tokens(
-                    input,
-                    local_max_backward_distance,
-                    tune::Q4_LOW_COMPRESS_SPARSE_STRIDE,
-                );
-                if !tokens.iter().any(|token| token.is_copy()) {
-                    write_compressed_literal_meta_block(writer, input)?;
-                    return Ok(Some(Copies::None));
-                }
-                write_regular_token_batches_with_symbol_limit(
-                    writer,
-                    input,
-                    &tokens,
-                    tune::LOW_COMPRESS_DELAYED_SYMBOLS,
-                )?;
-                Ok(Some(Copies::Tokens(tokens)))
-            }
-            EncoderPath::ContextModeled => {
-                let tokens = sparse::collect_tokens(
-                    input,
-                    local_max_backward_distance,
-                    tune::Q5_LOW_COMPRESS_SPARSE_STRIDE,
-                );
-                if !tokens.iter().any(|token| token.is_copy()) {
-                    write_compressed_literal_meta_block(writer, input)?;
-                    return Ok(Some(Copies::None));
-                }
-                write_regular_token_batches_with_symbol_limit(
-                    writer,
-                    input,
-                    &tokens,
-                    tune::LOW_COMPRESS_DELAYED_SYMBOLS,
-                )?;
-                Ok(Some(Copies::Tokens(tokens)))
-            }
-            EncoderPath::FastOnePass => unreachable!("q0 sparse path is handled separately"),
-        }
-    }
-}
-
-fn write_split_q1_sparse_binary_meta_blocks(
-    writer: &mut BitWriter,
-    input: &[u8],
-    local_max_backward_distance: usize,
-    workspace: &mut q1::Workspace,
-    distance_ring: &mut DistanceRing,
-    fast_literal_prefix: bool,
-) -> Result<(), CompressError> {
-    for (block_index, chunk) in input.chunks(tune::Q1_LOW_COMPRESS_BLOCK_SIZE).enumerate() {
-        let block_in_group = block_index & tune::Q1_LOW_COMPRESS_STORE_BLOCK_MASK;
-        if (tune::Q1_LOW_COMPRESS_STORE_BLOCKS & (1 << block_in_group)) != 0 {
-            crate::metablock::write_uncompressed_meta_block(writer, chunk)?;
-            continue;
-        }
-
-        let has_copy = {
-            let batch = q1::collect_with_64k_sparse_stride(
-                chunk,
-                local_max_backward_distance.min(chunk.len()),
-                workspace,
-            );
-            batch.has_copy()
-        };
-        if !has_copy {
-            write_compressed_literal_meta_block(writer, chunk)?;
-            continue;
-        }
-        q1::write(writer, chunk, chunk.len(), workspace, fast_literal_prefix)?;
-        workspace.advance_distance_ring(distance_ring);
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1552,22 +1384,6 @@ const LITERAL_BYTE_SCORE: usize = 135;
 const DISTANCE_BIT_PENALTY: usize = 30;
 const SCORE_BASE: usize = DISTANCE_BIT_PENALTY * 8 * core::mem::size_of::<usize>();
 const MIN_SCORE: usize = SCORE_BASE + 100;
-
-#[inline]
-fn literal_only(input_len: usize) -> Vec<Token> {
-    if input_len == 0 {
-        return Vec::new();
-    }
-    vec![Token {
-        insert_start: 0,
-        insert_len: input_len,
-        copy_len: 0,
-        copy_len_code: 0,
-        distance: 0,
-        distance_code: None,
-        use_last_distance: false,
-    }]
-}
 
 #[inline]
 fn score_distance(len: usize, distance: usize) -> usize {
@@ -1648,16 +1464,6 @@ fn write_token_batches_with_symbol_limit(
     symbol_limit: usize,
 ) -> Result<(), CompressError> {
     tokens::write(writer, input, tokens, symbol_limit, Q2_MAX_STATIC_COMMANDS)
-}
-
-/// Writes `tokens` in meta-blocks of about `symbol_limit` symbols.
-fn write_regular_token_batches_with_symbol_limit(
-    writer: &mut BitWriter,
-    input: &[u8],
-    tokens: &[Token],
-    symbol_limit: usize,
-) -> Result<(), CompressError> {
-    tokens::write(writer, input, tokens, symbol_limit, 0)
 }
 
 fn push_unique(symbols: &mut Vec<u16>, symbol: u16) {
@@ -2020,40 +1826,6 @@ fn write_prefix_code_from_frequencies_with_max_bits(
     Ok(symbol_codes_from_lengths(&lengths))
 }
 
-fn write_dense_prefix_code_array_from_frequencies_with_scratch_max_bits<const N: usize>(
-    writer: &mut BitWriter,
-    frequencies: &[usize; N],
-    scratch: &mut PrefixCodeScratch,
-    max_bits: u8,
-) -> Result<[DenseSymbolCode; N], CompressError> {
-    scratch.used.clear();
-    for (symbol, &frequency) in frequencies.iter().enumerate() {
-        if frequency != 0 {
-            scratch.used.push((symbol as u16, frequency));
-        }
-    }
-
-    let mut map = [MISSING_DENSE_SYMBOL_CODE; N];
-    if scratch.used.is_empty() {
-        write_simple_dense_prefix_code(writer, &[0], &mut map)?;
-        return Ok(map);
-    }
-    if scratch.used.len() <= MAX_SIMPLE_PREFIX_SYMBOLS {
-        let mut symbols = [0_u16; MAX_SIMPLE_PREFIX_SYMBOLS];
-        for (index, &(symbol, _)) in scratch.used.iter().enumerate() {
-            symbols[index] = symbol;
-        }
-        write_simple_dense_prefix_code(writer, &symbols[..scratch.used.len()], &mut map)?;
-        return Ok(map);
-    }
-
-    code_lengths_from_current_used_with_scratch(N, max_bits, scratch);
-
-    fill_dense_symbol_code_map_from_lengths(&scratch.lengths, &mut map);
-    write_complex_prefix_code_lengths_with_scratch(writer, scratch)?;
-    Ok(map)
-}
-
 fn write_fast_dense_prefix_code_array_from_frequencies_with_scratch<const N: usize>(
     writer: &mut BitWriter,
     frequencies: &[usize; N],
@@ -2152,20 +1924,6 @@ fn raise_counts_until_huffman_fits(max_bits: u8, scratch: &mut PrefixCodeScratch
             *frequency = (*frequency).max(floor);
         }
     }
-}
-
-fn code_lengths_from_dense_frequencies_with_scratch<const N: usize>(
-    frequencies: &[usize; N],
-    max_bits: u8,
-    scratch: &mut PrefixCodeScratch,
-) {
-    scratch.used.clear();
-    for (symbol, &frequency) in frequencies.iter().enumerate() {
-        if frequency != 0 {
-            scratch.used.push((symbol as u16, frequency));
-        }
-    }
-    code_lengths_from_current_used_with_scratch(N, max_bits, scratch);
 }
 
 fn code_lengths_from_frequencies(
@@ -2267,31 +2025,6 @@ fn huffman_code_lengths(frequencies: &[usize], max_bits: u8) -> Option<Vec<u8>> 
         max_bits,
     )
     .then_some(lengths)
-}
-
-fn huffman_code_lengths_with_scratch(
-    frequencies: &[usize],
-    max_bits: u8,
-    scratch: &mut PrefixCodeScratch,
-) -> bool {
-    scratch.keys.clear();
-    scratch.keys.extend(
-        frequencies
-            .iter()
-            .enumerate()
-            .filter(|&(_, &frequency)| frequency != 0)
-            .map(|(symbol, &frequency)| huffman_key(frequency, symbol)),
-    );
-    scratch.lengths.clear();
-    scratch.lengths.resize(frequencies.len(), 0);
-    huffman_lengths_from_keys(
-        &mut scratch.keys,
-        &mut scratch.sorted_keys,
-        &mut scratch.parent_keys,
-        &mut scratch.parents,
-        &mut scratch.lengths,
-        max_bits,
-    )
 }
 
 fn huffman_code_lengths_from_current_used_with_scratch(
@@ -2588,187 +2321,6 @@ fn write_fast_complex_prefix_code_lengths(
     if pending_width != 0 {
         writer.write_bits_trusted_fits(pending_width, pending_bits);
     }
-    Ok(())
-}
-
-fn write_complex_prefix_code_lengths_with_scratch(
-    writer: &mut BitWriter,
-    scratch: &mut PrefixCodeScratch,
-) -> Result<(), CompressError> {
-    encode_code_length_tree_into(&scratch.lengths, &mut scratch.tree)?;
-    write_encoded_code_length_tree(writer, scratch)
-}
-
-fn write_complex_prefix_code_lengths_from_lengths_with_scratch(
-    writer: &mut BitWriter,
-    lengths: &[u8],
-    scratch: &mut PrefixCodeScratch,
-) -> Result<(), CompressError> {
-    encode_code_length_tree_into(lengths, &mut scratch.tree)?;
-    write_encoded_code_length_tree(writer, scratch)
-}
-
-fn write_encoded_code_length_tree(
-    writer: &mut BitWriter,
-    scratch: &mut PrefixCodeScratch,
-) -> Result<(), CompressError> {
-    let mut tree_frequencies = [0_usize; CODE_LENGTH_ALPHABET_SIZE];
-    for &entry in &scratch.tree {
-        tree_frequencies[usize::from(code_length_tree_symbol(entry))] += 1;
-    }
-
-    code_lengths_from_frequencies_with_scratch(
-        CODE_LENGTH_ALPHABET_SIZE,
-        &tree_frequencies,
-        5,
-        scratch,
-    )?;
-    write_code_length_code_lengths(writer, &scratch.lengths, &tree_frequencies)?;
-
-    let single_code = single_non_zero_symbol(&tree_frequencies);
-    let mut code_length_code_map = [MISSING_DENSE_SYMBOL_CODE; CODE_LENGTH_ALPHABET_SIZE];
-    fill_dense_symbol_code_map_from_lengths(&scratch.lengths, &mut code_length_code_map);
-    for &entry in &scratch.tree {
-        let symbol = code_length_tree_symbol(entry);
-        let extra_bits = code_length_tree_extra_bits(entry);
-        let mut width = 0;
-        let mut bits = 0;
-        if single_code != Some(usize::from(symbol)) {
-            let code = code_length_code_map[usize::from(symbol)];
-            debug_assert!(code.len() != u8::MAX);
-            width = code.len();
-            bits = u64::from(code.bits());
-        }
-        match symbol {
-            16 => {
-                bits |= u64::from(extra_bits) << width;
-                width += 2;
-            }
-            17 => {
-                bits |= u64::from(extra_bits) << width;
-                width += 3;
-            }
-            _ => {}
-        }
-        writer.write_bits_trusted_fits(width, bits);
-    }
-    Ok(())
-}
-
-fn write_q1_internal_command_prefix_codes(
-    writer: &mut BitWriter,
-    command_frequencies: &[usize; 128],
-    scratch: &mut PrefixCodeScratch,
-) -> Result<[DenseSymbolCode; 128], CompressError> {
-    let mut internal_command_frequencies = [0_usize; 64];
-    internal_command_frequencies.copy_from_slice(&command_frequencies[..64]);
-    code_lengths_from_dense_frequencies_with_scratch(
-        &internal_command_frequencies,
-        MAX_CODE_BITS,
-        scratch,
-    );
-    let mut internal_command_lengths = [0_u8; 64];
-    internal_command_lengths.copy_from_slice(&scratch.lengths[..64]);
-
-    let mut full_command_lengths = [0_u8; COMMAND_ALPHABET_SIZE];
-    for (code, &len) in internal_command_lengths.iter().enumerate() {
-        full_command_lengths[q1_internal_command_symbol(code)] = len;
-    }
-
-    let mut internal_map = q1_internal_command_code_map_from_lengths(&internal_command_lengths);
-    write_complex_prefix_code_lengths_from_lengths_with_scratch(
-        writer,
-        &full_command_lengths,
-        scratch,
-    )?;
-
-    let mut distance_frequencies = [0_usize; 64];
-    distance_frequencies.copy_from_slice(&command_frequencies[64..]);
-    let distance_map = write_dense_prefix_code_array_from_frequencies_with_scratch_max_bits(
-        writer,
-        &distance_frequencies,
-        scratch,
-        14,
-    )?;
-
-    internal_map[64..].copy_from_slice(&distance_map);
-
-    Ok(internal_map)
-}
-
-fn q1_internal_command_code_map_from_lengths(
-    internal_command_lengths: &[u8; 64],
-) -> [DenseSymbolCode; 128] {
-    let mut remapped_lengths = [0_u8; 64];
-    remapped_lengths[..24].copy_from_slice(&internal_command_lengths[24..48]);
-    remapped_lengths[24..32].copy_from_slice(&internal_command_lengths[..8]);
-    remapped_lengths[32..40].copy_from_slice(&internal_command_lengths[48..56]);
-    remapped_lengths[40..48].copy_from_slice(&internal_command_lengths[8..16]);
-    remapped_lengths[48..56].copy_from_slice(&internal_command_lengths[56..64]);
-    remapped_lengths[56..64].copy_from_slice(&internal_command_lengths[16..24]);
-
-    let mut remapped_map = [MISSING_DENSE_SYMBOL_CODE; 64];
-    fill_dense_symbol_code_map_from_lengths(&remapped_lengths, &mut remapped_map);
-
-    let mut internal_map = [MISSING_DENSE_SYMBOL_CODE; 128];
-    internal_map[..8].copy_from_slice(&remapped_map[24..32]);
-    internal_map[8..16].copy_from_slice(&remapped_map[40..48]);
-    internal_map[16..24].copy_from_slice(&remapped_map[56..64]);
-    internal_map[24..48].copy_from_slice(&remapped_map[..24]);
-    internal_map[48..56].copy_from_slice(&remapped_map[32..40]);
-    internal_map[56..64].copy_from_slice(&remapped_map[48..56]);
-    internal_map
-}
-
-fn q1_internal_command_symbol(code: usize) -> usize {
-    match code {
-        0..=7 => 128 + code * 8,
-        8..=15 => 256 + (code - 8) * 8,
-        16..=23 => 448 + (code - 16) * 8,
-        24..=31 => code - 24,
-        32..=39 => 64 + (code - 32),
-        40..=47 => 128 + (code - 40),
-        48..=55 => 192 + (code - 48),
-        56..=63 => 384 + (code - 56),
-        _ => unreachable!(),
-    }
-}
-
-fn code_lengths_from_frequencies_with_scratch(
-    alphabet_size: usize,
-    frequencies: &[usize],
-    max_bits: u8,
-    scratch: &mut PrefixCodeScratch,
-) -> Result<(), CompressError> {
-    if frequencies.len() != alphabet_size {
-        return Err(BurliError::Format("Brotli prefix alphabet size mismatch"));
-    }
-
-    scratch.used.clear();
-    for (symbol, &frequency) in frequencies.iter().enumerate() {
-        if frequency != 0 {
-            scratch.used.push((symbol as u16, frequency));
-        }
-    }
-
-    scratch.lengths.clear();
-    scratch.lengths.resize(alphabet_size, 0);
-    if scratch.used.is_empty() {
-        scratch.lengths[0] = 1;
-        return Ok(());
-    }
-    if scratch.used.len() == 1 {
-        scratch.lengths[usize::from(scratch.used[0].0)] = 1;
-        return Ok(());
-    }
-
-    if huffman_code_lengths_with_scratch(frequencies, max_bits, scratch) {
-        return Ok(());
-    }
-
-    scratch.lengths.clear();
-    scratch.lengths.resize(alphabet_size, 0);
-    raise_counts_until_huffman_fits(max_bits, scratch);
     Ok(())
 }
 
@@ -3683,7 +3235,7 @@ mod tests {
             let sample = 256 + (state >> 16) % 3840;
             input.extend_from_slice(&(sample as u16).to_le_bytes());
         }
-        assert!(sparse::is_low_compressibility_block(&input));
+        assert!(sparse::is_low_compressibility_block(&input, 0));
         // Several meta-blocks per chunk, and with 16 window bits several
         // chunks, so literal contexts start from earlier meta-blocks.
         for window_bits in [22, 16] {
@@ -3721,7 +3273,7 @@ mod tests {
         let options = Options::default().with_quality(1).unwrap();
         let samples_len = compress_with_options(samples, &options).unwrap().len();
         let mixed = [samples, &uniform].concat();
-        assert!(sparse::is_low_compressibility_block(&mixed));
+        assert!(sparse::is_low_compressibility_block(&mixed, 0));
         let encoded = compress_with_options(&mixed, &options).unwrap();
         assert!(encoded.len() <= samples_len + uniform.len() + 8);
         assert_eq!(burli_decode::decompress(&encoded).unwrap(), mixed);
@@ -3953,14 +3505,25 @@ mod tests {
         assert_eq!(burli_decode::decompress(&encoded).unwrap(), input);
     }
 
+    /// Counts the copies a q1 collector finds.
+    struct Copies(usize);
+
+    impl q1::Sink for Copies {
+        fn push_literals(&mut self, _: &[u8], _: usize, _: usize) {}
+
+        fn push_copy(&mut self, _: &[u8], _: usize, _: usize, _: usize, _: usize, _: usize) {
+            self.0 += 1;
+        }
+    }
+
     #[test]
     fn q1_collects_four_byte_matches_for_small_tables() {
         let input = b"abcd----abcd----abcd----abcd----abcd----abcd----abcd----abcd----";
         let mut workspace = q1::Workspace::default();
-        let mut batch = q1::Batch::default();
-        q1::collect_short(input, (1 << 22) - 16, &mut workspace, &mut batch);
+        let mut copies = Copies(0);
+        q1::collect_short(input, (1 << 22) - 16, &mut workspace, &mut copies);
 
-        assert!(batch.has_copy());
+        assert_ne!(copies.0, 0);
     }
 
     #[test]
@@ -3997,9 +3560,10 @@ mod tests {
         let mut mixed = sparse_binary_fixture(64 * 1024);
         mixed.extend(printable_sparse_fixture(1024 * 1024));
         assert!(sparse::is_low_compressibility_block(
-            &sparse_binary_fixture(1024 * 1024)
+            &sparse_binary_fixture(1024 * 1024),
+            0
         ));
-        assert!(!sparse::is_low_compressibility_block(&mixed));
+        assert!(!sparse::is_low_compressibility_block(&mixed, 0));
 
         let skewed = {
             let mut input = sparse_binary_fixture(600 * 1024);
@@ -4008,7 +3572,7 @@ mod tests {
             }
             input
         };
-        assert!(sparse::is_low_compressibility_block(&skewed));
+        assert!(sparse::is_low_compressibility_block(&skewed, 0));
         for quality in 1..=5 {
             let options = Options::default().with_quality(quality).unwrap();
             let literal_min = tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(quality)];
@@ -4021,6 +3585,110 @@ mod tests {
             let encoded = compress_with_options(&skewed, &options).unwrap();
             assert!(encoded.len() < skewed.len(), "q{quality}");
             assert_eq!(burli_decode::decompress(&encoded).unwrap(), skewed);
+        }
+    }
+
+    /// Records as in vector map tiles and other protobuf messages: a tag, a
+    /// length, tag ids that repeat, and packed integers that do not. Records
+    /// differ in length, so repeats start at any distance.
+    fn protobuf_like_fixture(len: usize) -> Vec<u8> {
+        let mut state = 0x9e37_79b9_u32;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        // Few enough to repeat often, too many for fixed-step samples to
+        // meet the same one twice by chance.
+        let kinds: Vec<[u8; 14]> = (0..if len < 64 * 1024 { 24 } else { 512 })
+            .map(|_| core::array::from_fn(|_| (next() >> 24) as u8 | 0x80))
+            .collect();
+        let mut out = Vec::with_capacity(len + 64);
+        while out.len() < len {
+            out.extend_from_slice(&kinds[next() as usize % kinds.len()]);
+            for _ in 0..12 + next() % 24 {
+                out.push((next() >> 24) as u8 | 0x80);
+            }
+        }
+        out.truncate(len);
+        out
+    }
+
+    #[test]
+    fn repeats_at_any_distance_get_matched() {
+        for len in [4 * 1024, 20_000, 64 * 1024 - 1, 64 * 1024, 300_000, 1 << 20] {
+            let input = protobuf_like_fixture(len);
+            // The fixed-step samples alone take it for incompressible data.
+            assert!(sparse::samples_as_low_compressibility(&input), "{len}");
+            assert!(!sparse::is_low_compressibility_block(&input, 0), "{len}");
+            for quality in 1..=5 {
+                let options = Options::default().with_quality(quality).unwrap();
+                let encoded = compress_with_options(&input, &options).unwrap();
+                // Lower qualities store short blocks for speed.
+                if len >= tune::LOW_COMPRESS_LITERAL_MIN_INPUT[usize::from(quality)] {
+                    let percent = encoded.len() * 100 / len;
+                    assert!(percent < 80, "q{quality} {len}: {percent}%");
+                }
+                assert_eq!(burli_decode::decompress(&encoded).unwrap(), input);
+            }
+        }
+    }
+
+    #[test]
+    fn evenness_does_not_depend_on_record_length() {
+        // Records of one constant byte after random ones. Fixed steps that
+        // share a factor with the length would meet the constant too often
+        // or never.
+        for record in [2, 4, 7, 16, 28, 64] {
+            for len in [4096, 16 * 1024, 64 * 1024, 128 * 1024, 1 << 20] {
+                let mut input = sparse_binary_fixture(len);
+                for byte in input.iter_mut().skip(record - 1).step_by(record) {
+                    *byte = 0x80;
+                }
+                // One constant in `record` bytes, and random pairs.
+                let expected = 256 * 256 / (record * record) + 256;
+                let pairs = sparse::equal_pairs(&input);
+                assert!(
+                    pairs * 2 > expected && pairs < expected * 2,
+                    "record {record} len {len}: {pairs} for {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn random_blocks_are_stored_at_every_quality() {
+        for len in [4096, 20_000, 64 * 1024, 300_000, 1 << 20] {
+            let input = sparse_binary_fixture(len);
+            assert!(sparse::is_random(&input), "{len}");
+            for quality in 0..=5 {
+                let options = Options::default().with_quality(quality).unwrap();
+                let encoded = compress_with_options(&input, &options).unwrap();
+                assert!(encoded.len() <= len + 16, "q{quality} {len}");
+                assert_eq!(burli_decode::decompress(&encoded).unwrap(), input);
+            }
+        }
+    }
+
+    #[test]
+    fn even_bytes_that_depend_on_the_byte_before_are_not_random() {
+        // A smooth signal: every value is as common as any other, but
+        // neighbors are close.
+        let mut value = 0_u8;
+        let input: Vec<u8> = sparse_binary_fixture(256 * 1024)
+            .into_iter()
+            .map(|noise| {
+                value = value.wrapping_add(noise & 15);
+                value
+            })
+            .collect();
+        assert!(sparse::equal_pairs(&input) <= tune::EVEN_MAX_EQUAL_PAIRS);
+        assert!(!sparse::is_random(&input));
+        for quality in 1..=5 {
+            let options = Options::default().with_quality(quality).unwrap();
+            let encoded = compress_with_options(&input, &options).unwrap();
+            assert!(encoded.len() < input.len() * 95 / 100, "q{quality}");
         }
     }
 
