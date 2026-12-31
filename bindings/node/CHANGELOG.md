@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-31
+
+- Build with `burli` 0.3.12. Qualities 1 to 5 store random and already compressed
+  data at once, up to 24 times as fast as before on an Apple M5.
+- Qualities 1 to 5 compress protobuf messages, such as vector map tiles, and
+  other binary records better: tiles come out 5% to 26% smaller at quality 5,
+  and take up to 4 times as long.
+
 ## [0.1.5] - 2026-12-17
 
 - Build with `burli` 0.3.11. Its fix for streams of more than 4 GiB applies
