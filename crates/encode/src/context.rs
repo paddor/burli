@@ -122,5 +122,5 @@ impl Compressor {
     }
 }
 
-#[deprecated(note = "use Compressor directly")]
+#[deprecated(since = "0.2.0", note = "use Compressor directly")]
 pub type CompressContext = Compressor;
